@@ -49,10 +49,13 @@ class AgreeTests(unittest.TestCase):
 
     def test_nli_contradiction_is_severity_three(self):
         class Stub:
-            def judge(self, p, h):
-                return "FAIL"
-        conflicts = agree.compare([{"doc_id": "a", "position": "X works."}, {"doc_id": "b", "position": "X fails."}], Stub())
-        self.assertEqual(conflicts[0]["severity"], 3)
+            def probabilities(self, p, h):
+                return {"contradiction": 0.95, "entailment": 0.0, "neutral": 0.05}
+        rows = [{"doc_id": "a", "position": "Hybrid retrieval improves recall on scientific questions."},
+                {"doc_id": "b", "position": "Hybrid retrieval does not improve recall on scientific questions."}]
+        self.assertEqual(agree.compare(rows, Stub())[0]["severity"], 3)
+        other_topic = [rows[0], {"doc_id": "c", "position": "Citation accuracy was checked manually by experts."}]
+        self.assertLess(agree.compare(other_topic, Stub())[0]["severity"], 3)  # different topics: not a contradiction
 
     def test_agree_endpoint(self):
         from fastapi.testclient import TestClient

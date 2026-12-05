@@ -88,10 +88,19 @@ def call_api(method: str, path: str, label: Optional[str] = None, **kwargs: Any)
         future = pool.submit(_request, base_url, method, path, **kwargs)
         while not future.done():
             elapsed = time.perf_counter() - started
-            placeholder.markdown(notice("info", "…", label, f"{elapsed:.0f}s elapsed"), unsafe_allow_html=True)
+            placeholder.markdown(loading_card(label, elapsed), unsafe_allow_html=True)
             time.sleep(PROGRESS_POLL_S)
     placeholder.empty()
     return future.result()
+
+
+def loading_card(label: str, elapsed: float) -> str:
+    """Skeleton card shown while the backend works: what it is doing, seconds elapsed, shimmering lines."""
+    return (f'<div class="th-loading"><div class="th-loading-head"><span class="th-spinner"></span>'
+            f'<span class="th-loading-label">{html.escape(label)}…</span>'
+            f'<span class="th-loading-time">{elapsed:.0f}s</span></div>'
+            '<div class="th-skel" style="width:92%"></div><div class="th-skel" style="width:78%"></div>'
+            '<div class="th-skel" style="width:54%"></div></div>')
 
 
 def new_chat(delete_old: bool = True) -> None:
@@ -104,7 +113,7 @@ def new_chat(delete_old: bool = True) -> None:
     st.session_state.session_error = err
     st.session_state.history = []
     st.session_state.ingest_results = []
-    st.session_state.refine_result = None
+    st.session_state.composer_refine = None
     st.session_state.pop("panel", None)
     st.session_state.explain_cache = {}
     st.session_state.uploader_key = st.session_state.get("uploader_key", 0) + 1
@@ -184,9 +193,18 @@ def card() -> Any:
 def render_question(prompt: str, mode: str) -> None:
     label = {"compare": "Compare", "agree": "Agree?"}.get(mode, "Question")
     st.markdown(
-        f'<div class="th-q"><div class="th-q-bubble"><span class="th-q-mode">{label}</span>{esc(prompt)}</div></div>',
+        f'<div class="th-q"><div class="th-q-bubble"><span class="th-q-mode">{label}</span>{esc(prompt)}</div>'
+        '<div class="th-avatar th-avatar-user" aria-hidden="true">You</div></div>',
         unsafe_allow_html=True,
     )
+
+
+def answer_head(title: str, latency: Any = None) -> str:
+    """Assistant header for answer cards: logo avatar, 'Thesora', what kind of answer, response time."""
+    time_chip = f'<span class="th-meta">{esc(latency)} s</span>' if latency is not None else ""
+    return (f'<div class="th-answer-head"><div class="th-answer-who"><div class="th-avatar th-avatar-bot" '
+            f'aria-hidden="true">T</div><div><div class="th-answer-label">{esc(title)}</div>'
+            f'<div class="th-answer-sub">Thesora · from your papers</div></div></div>{time_chip}</div>')
 
 
 def sources_title(result: dict[str, Any], count: int) -> str:
@@ -199,11 +217,7 @@ def render_result(result: dict[str, Any]) -> None:
     mode = result.get("mode", "ask")
     with card():
         title = "Comparison" if mode == "synthesize" else "Answer"
-        st.markdown(
-            f'<div class="th-answer-head"><span class="th-answer-label">{title}</span>'
-            f'<span class="th-meta">{result.get("latency_s", 0)} s</span></div>',
-            unsafe_allow_html=True,
-        )
+        st.markdown(answer_head(title, result.get("latency_s", 0)), unsafe_allow_html=True)
         if result["abstained"]:
             st.markdown(
                 notice("warn", "?", "Not answered from your papers", result.get("message") or config.ABSTAIN_MESSAGE),
@@ -320,11 +334,11 @@ def render_actions(result: dict[str, Any]) -> None:
     """One row: Citations (pop-up) · Open top source · Explain top source · Suggested questions."""
     sources = result.get("sources") or []
     top = _top_source(result)
-    cols = st.columns([1.25, 1, 1, 1.35])
+    cols = st.container(key=f"th_actions_{_key()}").columns([1.25, 1, 1, 1.35])
     label = ("Closest passages" if result["abstained"] else "Citations") + f" ({len(sources)})"
     with cols[0].popover(f"📚 {label}", use_container_width=True, disabled=not sources):
         render_citations(result)
-    if top is not None and cols[1].button("📄 Open top source", key=_key(), use_container_width=True,
+    if top is not None and cols[1].button("📄 Open source", key=_key(), use_container_width=True,
                                           help=f"[{top['index']}] {top.get('label') or top['doc_id']}"):
         _open_source(result, top)
     if top is not None and result.get("answer_id") and cols[2].button(
@@ -544,7 +558,7 @@ def render_trust_extras(result: dict[str, Any]) -> None:
 def render_agree(data: dict[str, Any]) -> None:
     """N12: Paper / Position / Passage table, conflict badges with both quotes (icon + text)."""
     with card():
-        st.markdown('<span class="th-answer-label">Do the papers agree?</span>', unsafe_allow_html=True)
+        st.markdown(answer_head("Do the papers agree?"), unsafe_allow_html=True)
         if data.get("message"):
             st.caption(data["message"])
         if not data.get("rows"):
@@ -594,16 +608,20 @@ def render_empty_state(has_documents: bool) -> None:
     first = ("Done — your papers are ready." if has_documents else
              f"Drop your PDFs in the sidebar ({config.MAX_UPLOAD_MB} MB each, {config.MAX_SESSION_PDF_MB} MB in total) "
              "and press Ingest.")
+    done = " done" if has_documents else ""
     st.markdown(
         '<div class="th-steps">'
-        f'<div class="th-step"><div class="th-step-n">01</div><div class="th-step-t">Add papers</div>'
-        f'<div class="th-step-d">{esc(first)}</div></div>'
-        '<div class="th-step"><div class="th-step-n">02</div><div class="th-step-t">Ask or compare</div>'
+        f'<div class="th-step{done}"><div class="th-step-top"><span class="th-step-icon">📄</span>'
+        f'<span class="th-step-n">{"✓ Done" if has_documents else "Step 1"}</span></div>'
+        f'<div class="th-step-t">Add papers</div><div class="th-step-d">{esc(first)}</div></div>'
+        '<div class="th-step"><div class="th-step-top"><span class="th-step-icon">💬</span><span class="th-step-n">Step 2'
+        '</span></div><div class="th-step-t">Ask or compare</div>'
         '<div class="th-step-d">Ask a precise question, or switch to Compare papers for a side-by-side table '
-        'and research gaps.</div></div>'
-        '<div class="th-step"><div class="th-step-n">03</div><div class="th-step-t">Check the evidence</div>'
-        '<div class="th-step-d">Every claim carries a citation. Open a source to read the exact passage it came '
-        'from.</div></div></div>'
+        'and research gaps. ✨ next to send sharpens a rough question.</div></div>'
+        '<div class="th-step"><div class="th-step-top"><span class="th-step-icon">🔍</span><span class="th-step-n">Step 3'
+        '</span></div><div class="th-step-t">Check the evidence</div>'
+        '<div class="th-step-d">Every claim carries a citation. Open 📚 Citations or the page itself to see the exact '
+        'sentence it came from.</div></div></div>'
         '<div class="th-legend">'
         + pill("good", "Verified: claim matches its passage")
         + pill("warn", "Unverified: check the passage")
@@ -675,7 +693,7 @@ def sidebar() -> list[dict[str, Any]]:
                         unsafe_allow_html=True)
             return documents
 
-        st.markdown('<div class="th-eyebrow">Library</div>', unsafe_allow_html=True)
+        st.markdown('<div class="th-eyebrow"><span>📚</span> Library</div>', unsafe_allow_html=True)
         files = st.file_uploader(
             f"Add PDFs · {config.MAX_UPLOAD_MB} MB each · {config.MAX_SESSION_PDF_MB} MB per chat",
             type=["pdf"],
@@ -709,7 +727,7 @@ def sidebar() -> list[dict[str, Any]]:
         if handle_expired(status):
             return documents
         documents = (docs or {}).get("documents", [])
-        st.markdown('<div class="th-eyebrow">In this chat</div>', unsafe_allow_html=True)
+        st.markdown('<div class="th-eyebrow"><span>📄</span> In this chat</div>', unsafe_allow_html=True)
         if documents:
             cards = "".join(
                 f'<div class="th-doc"><div class="th-doc-icon">PDF</div><div><div class="th-doc-name">'
@@ -718,7 +736,7 @@ def sidebar() -> list[dict[str, Any]]:
                 for d in documents
             )
             total = sum(d["chunks"] for d in documents)
-            with st.container(height=config.UI_SIDEBAR_DOCS_HEIGHT if len(documents) > 3 else None, border=False):
+            with st.container(height=config.UI_SIDEBAR_DOCS_HEIGHT if len(documents) > 3 else "content", border=False):
                 st.markdown(cards, unsafe_allow_html=True)  # three visible, scroll for the rest
             st.markdown(f'<div class="th-stat">{len(documents)} paper{"s" if len(documents) != 1 else ""} · '
                         f"{total} passages</div>", unsafe_allow_html=True)
@@ -730,7 +748,7 @@ def sidebar() -> list[dict[str, Any]]:
             terms = (gl or {}).get("glossary", [])
             terms = sorted(terms, key=lambda g: -int(g.get("count") or 0))  # most used first
             with st.expander(f"Glossary ({len(terms)}) · most used first"), \
-                    st.container(height=config.UI_GLOSSARY_HEIGHT if len(terms) > 5 else None, border=False):
+                    st.container(height=config.UI_GLOSSARY_HEIGHT if len(terms) > 5 else "content", border=False):
                 for g in terms:
                     papers = g.get("papers") or [g["doc_id"]]
                     first = Path(papers[0]).stem
@@ -743,9 +761,12 @@ def sidebar() -> list[dict[str, Any]]:
             try:
                 bib_resp = requests.get(f"{st.session_state.api_url}{session_path('/bibtex')}", timeout=HEALTH_TIMEOUT_S)
                 notes_resp = requests.get(f"{st.session_state.api_url}{session_path('/export')}", timeout=HEALTH_TIMEOUT_S)
-                st.download_button("Download .bib", bib_resp.text, file_name="thesora.bib", use_container_width=True)
-                st.download_button("Download notes (.md)", notes_resp.text, file_name="thesora_notes.md",
-                                   use_container_width=True)
+                st.markdown('<div class="th-eyebrow"><span>⬇</span> Export</div>', unsafe_allow_html=True)
+                bib_col, notes_col = st.columns(2)
+                bib_col.download_button("📑 .bib", bib_resp.text, file_name="thesora.bib", use_container_width=True,
+                                        help="BibTeX for the papers in this chat")
+                notes_col.download_button("📝 Notes", notes_resp.text, file_name="thesora_notes.md",
+                                          use_container_width=True, help="Questions, answers and verified citations (.md)")
             except requests.exceptions.RequestException:
                 st.caption("Exports are unavailable while the backend is unreachable.")
         st.markdown(
@@ -757,63 +778,63 @@ def sidebar() -> list[dict[str, Any]]:
 
 
 # ============================================================================ prompt refiner (prompt-master)
-def refiner_panel(mode: str) -> None:
-    """Optional helper: rewrite a rough question into a sharper one. Nothing is sent unless the user chooses."""
-    if st.session_state.pop("refine_edit", None) is not None:
-        st.session_state.refine_text = st.session_state.refine_result["refined"]
-        st.session_state.refine_result = None
-    with card():
-        st.markdown(
-            '<div class="th-refine-label">✨ Prompt refiner</div>'
-            '<div class="th-refine-why" style="margin:.2rem 0 .5rem">Type a rough question; Thesora rewrites it into a '
-            "precise one that retrieves better. You choose what to send.</div>",
-            unsafe_allow_html=True,
-        )
-        target = "topic to compare" if mode == "compare" else "question"
-        st.text_area(f"Your rough {target}", key="refine_text", height=80, label_visibility="collapsed",
-                     placeholder=f"e.g. {'methods and results' if mode == 'compare' else 'deepera reranking how good'}")
-        # Always enabled: Streamlit commits typed text only when the box loses focus, so a disabled
-        # button would swallow the first click.
-        if st.button("✨ Refine", type="primary"):
-            if not st.session_state.refine_text.strip():
-                st.session_state.refine_result = {"error": "Type a rough question in the box first."}
-            else:
-                data, err, status = call_api(
-                    "POST", session_path("/refine"), label="Refining your question",
-                    json={"text": st.session_state.refine_text, "mode": "compare" if mode == "agree" else mode},
-                )
-                if not handle_expired(status):
-                    st.session_state.refine_result = data if not err else {"error": err}
-        result = st.session_state.refine_result
-        if result and result.get("error"):
-            st.markdown(notice("bad", "×", "Could not refine", result["error"]), unsafe_allow_html=True)
-        elif result:
-            st.markdown(
-                f'<div class="th-refine"><div class="th-refine-label">Suggested {target}</div>'
-                f'<div class="th-refine-text">{esc(result["refined"])}</div>'
-                f'<div class="th-refine-why">{esc(result["rationale"])}</div></div>',
-                unsafe_allow_html=True,
-            )
-            use, edit, original = st.columns(3)
-            if use.button("Use suggestion", type="primary", use_container_width=True):
-                st.session_state.pending_prompt = result["refined"]
-                st.session_state.refine_result = None
-                st.rerun()
-            if edit.button("Edit it", use_container_width=True):
-                st.session_state.refine_edit = True
-                st.rerun()
-            if original.button("Send my original", use_container_width=True):
-                st.session_state.pending_prompt = result["original"]
-                st.session_state.refine_result = None
-                st.rerun()
+def _composer_send() -> None:
+    """Send button / Enter: queue the typed question and clear the box."""
+    text = (st.session_state.get("composer_text") or "").strip()
+    if text and st.session_state.get("session_id"):
+        st.session_state.pending_prompt = text
+        st.session_state.composer_text = ""
+        st.session_state.composer_refine = None
+
+
+def _composer_refine() -> None:
+    """✨ button: swap in a sharper version of the typed question; pressed again, swap back to the original."""
+    text = (st.session_state.get("composer_text") or "").strip()
+    state = st.session_state.get("composer_refine")
+    if state and text == state["refined"]:
+        st.session_state.composer_text = state["original"]
+        st.session_state.composer_refine = None
+        return
+    if not text:
+        st.session_state.composer_note = "Type a question first; ✨ then rewrites it so it finds the right passages."
+        return
+    mode = MODES.get(st.session_state.get("mode_label") or MODE_ASK_LABEL, "ask")
+    data, err, _ = call_api("POST", session_path("/refine"),
+                            json={"text": text, "mode": "compare" if mode == "agree" else mode})
+    if err or not data:
+        st.session_state.composer_note = f"Could not refine: {err}"
+        return
+    st.session_state.composer_text = data["refined"]
+    st.session_state.composer_refine = {"original": text, "refined": data["refined"],
+                                        "why": data.get("rationale", "")}
+
+
+def render_composer(placeholder: str) -> None:
+    """The message bar, kept inside the chat column (never under the side panel): type, ✨ refine, ➤ send."""
+    with st.container(key="th_composer"):
+        state = st.session_state.get("composer_refine")
+        note = st.session_state.pop("composer_note", None)
+        if state:
+            st.caption(f"✨ Rewritten to find the right passages{': ' + state['why'] if state.get('why') else ''} "
+                       "· press ✨ again to go back to your question")
+        if note:
+            st.caption(note)
+        disabled = not st.session_state.get("session_id")
+        with st.form("composer_form", clear_on_submit=False, border=False):
+            send, box, refine = st.columns([1, 12, 1], vertical_alignment="center")  # send first: Enter sends
+            box.text_input("Message", key="composer_text", placeholder=placeholder, label_visibility="collapsed",
+                           disabled=disabled)
+            send.form_submit_button("➤", type="primary", on_click=_composer_send, use_container_width=True,
+                                    disabled=disabled, help="Send")
+            refine.form_submit_button("✨", on_click=_composer_refine, use_container_width=True, disabled=disabled,
+                                      help="Rewrite my question so it finds the right passages (press again to undo)")
 
 
 # ============================================================================ page
 def init_state() -> None:
     st.session_state.setdefault("api_url", DEFAULT_API_URL)
     st.session_state.setdefault("ingest_results", [])
-    st.session_state.setdefault("refine_result", None)
-    st.session_state.setdefault("refine_text", "")
+    st.session_state.setdefault("composer_refine", None)
     if "dark_mode" not in st.session_state:
         st.session_state.dark_mode = st.query_params.get("theme", config.UI_DEFAULT_THEME) == DARK
     if "session_id" not in st.session_state:  # first load or browser refresh: brand-new chat
@@ -859,8 +880,12 @@ def main() -> None:
     documents = sidebar()
 
     hero, toggle = st.columns([5, 1], vertical_alignment="center")
+    passages = sum(d.get("chunks", 0) for d in documents)
+    status = (f'<span class="th-hero-chip good"><span class="th-dot"></span>{len(documents)} paper'
+              f'{"s" if len(documents) != 1 else ""} · {passages} passages</span>' if documents else
+              '<span class="th-hero-chip"><span class="th-dot"></span>No papers yet</span>')
     hero.markdown(
-        '<div class="th-hero"><h1>Ask your papers</h1>'
+        f'<div class="th-hero"><div class="th-hero-eyebrow">Research workspace {status}</div><h1>Ask your papers</h1>'
         "<p>Answers come only from the PDFs in this chat, with every claim cited and checked.</p></div>",
         unsafe_allow_html=True,
     )
@@ -871,19 +896,12 @@ def main() -> None:
                            "Upload your PDFs again."), unsafe_allow_html=True)
 
     modebar = st.container(key="th_modebar")  # stays pinned at the top while the chat scrolls
-    controls, refine_toggle = modebar.columns([3, 2], vertical_alignment="center")
-    mode_label = controls.segmented_control("Mode", list(MODES), default=MODE_ASK_LABEL, key="mode_label",
-                                            label_visibility="collapsed") or MODE_ASK_LABEL
+    mode_label = modebar.segmented_control("Mode", list(MODES), default=MODE_ASK_LABEL, key="mode_label",
+                                           label_visibility="collapsed") or MODE_ASK_LABEL
     mode = MODES[mode_label]
-    show_refiner = refine_toggle.toggle("✨ Prompt refiner", key="show_refiner",
-                                        help="Optional: rewrite a rough question into a precise one before sending.")
-
-    # The chat box is pinned to the bottom wherever it is created; reading it first lets the welcome
-    # cards disappear as soon as the first question is sent.
     placeholder = {"ask": "Ask a question about your papers…", "compare": "Topic to compare across papers…",
                    "agree": "One topic to check, e.g. citation hallucination"}[mode]
-    prompt = st.chat_input(placeholder, disabled=not st.session_state.session_id)
-    pending = st.session_state.pop("pending_prompt", None) or prompt
+    pending = st.session_state.pop("pending_prompt", None)
     if st.session_state.pop("pending_mode", None) == "ask":
         mode = "ask"  # a suggested question is a question, whatever mode the bar shows
 
@@ -899,8 +917,7 @@ def main() -> None:
             render_turn(turn)
         if pending:
             run_prompt(pending, mode)
-        if show_refiner:
-            refiner_panel(mode)
+        render_composer(placeholder)
     if side_col is not None:
         with side_col, st.container(key="th_sidepanel"):  # follows the reader down the chat
             render_panel(panel)

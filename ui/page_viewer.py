@@ -29,7 +29,7 @@ def viewer_html(png: bytes, page_width: float, page_height: float, boxes: Sequen
 _TEMPLATE = r"""<!doctype html>
 <html><head><meta charset="utf-8">
 <style>
-  :root { --bg:#f6f4ef; --ink:#2b2a27; --line:#d9d4c7; --btn:#ffffff; --mark:rgba(255,205,40,.45); --edge:#e08a00; }
+  :root { --bg:#f6f4ef; --ink:#2b2a27; --line:#d9d4c7; --btn:#ffffff; --mark:rgba(255,235,59,.65); --edge:#e08a00; }
   @media (prefers-color-scheme: dark) { :root { --bg:#1d1d1b; --ink:#ece9e1; --line:#3a3934; --btn:#2a2926; } }
   html, body { margin:0; padding:0; background:transparent; font:13px system-ui, -apple-system, Segoe UI, sans-serif; color:var(--ink); }
   .bar { display:flex; gap:6px; align-items:center; margin:0 0 6px; flex-wrap:wrap; }
@@ -43,8 +43,7 @@ _TEMPLATE = r"""<!doctype html>
   .stage.dragging { cursor:grabbing; }
   .page { position:absolute; left:0; top:0; transform-origin:0 0; box-shadow:0 2px 14px rgba(0,0,0,.18); background:#fff; }
   .page img { display:block; width:100%; height:100%; pointer-events:none; }
-  .mark { position:absolute; background:var(--mark); mix-blend-mode:multiply; border-bottom:2px solid var(--edge);
-          border-radius:2px; pointer-events:none; }
+  .mark { position:absolute; background:var(--mark); mix-blend-mode:multiply; border-radius:2px; pointer-events:none; }
   .mark.pulse { animation:glow 1.2s ease-in-out 2; }
   @keyframes glow { 0%, 100% { opacity:1; } 50% { opacity:.35; } }
 </style></head>

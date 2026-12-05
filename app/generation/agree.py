@@ -61,6 +61,30 @@ def numbers_with_context(sentence: str) -> dict[str, set[str]]:
     return found
 
 
+def _content_words(text: str) -> set[str]:
+    return {_norm(w) for w in _WORD.findall(text.lower())} - _STOP
+
+
+def topic_overlap(a: str, b: str) -> float:
+    """Share of key words two statements have in common (Jaccard)."""
+    wa, wb = _content_words(a), _content_words(b)
+    return len(wa & wb) / len(wa | wb) if wa and wb else 0.0
+
+
+def is_contradiction(a: str, b: str, nli: Any) -> bool:
+    """A real contradiction needs two things: the statements are about the same thing (enough shared key
+    words), and the meaning model is confident in BOTH directions. Without the first check, sentences from
+    two papers about different systems look 'contradictory' to an NLI model because they cannot both be
+    true of one thing."""
+    if topic_overlap(a, b) < config.AGREE_CONTRADICTION_OVERLAP:
+        return False
+    forward, backward = nli.probabilities(a, b), nli.probabilities(b, a)
+    if not forward or not backward:
+        return False
+    threshold = config.AGREE_CONTRADICTION_PROB
+    return forward.get("contradiction", 0.0) >= threshold and backward.get("contradiction", 0.0) >= threshold
+
+
 def compare(rows: Sequence[Mapping[str, Any]], nli: Optional[Any] = None) -> list[dict[str, Any]]:
     """Pairwise conflicts between papers' positions."""
     conflicts = []
@@ -70,9 +94,8 @@ def compare(rows: Sequence[Mapping[str, Any]], nli: Optional[Any] = None) -> lis
         severity, reason = 1, "Different wording"
         if shared:
             severity, reason = 2, f"Numbers differ for: {', '.join(sorted(shared)[:3])}"
-        if nli is not None:
-            if nli.judge(a["position"], b["position"]) == "FAIL" or nli.judge(b["position"], a["position"]) == "FAIL":
-                severity, reason = 3, "The statements contradict each other"
+        if nli is not None and is_contradiction(a["position"], b["position"], nli):
+            severity, reason = 3, "The statements contradict each other"
         conflicts.append({"papers": [a["doc_id"], b["doc_id"]], "severity": severity, "reason": reason,
                           "quotes": [a["position"], b["position"]]})
     return sorted(conflicts, key=lambda c: -c["severity"])

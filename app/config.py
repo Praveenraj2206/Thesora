@@ -190,7 +190,7 @@ JUDGE_CONTEXT_CHARS = 6000
 EVAL_MIN_SENTENCE_CHARS = 15
 
 # --------------------------------------------------------------------------- v2 batch A (trust)
-NLI_ENABLED = _env_str("NLI_ENABLED", "0") == "1"  # N8; off by default: smallest model is 283 MB (> 200 MB budget)
+NLI_ENABLED = _env_str("NLI_ENABLED", "1") == "1"  # N8 meaning check (283 MB model, downloaded once); NLI_ENABLED=0 turns it off
 NLI_MODEL = _env_str("NLI_MODEL", "cross-encoder/nli-deberta-v3-xsmall")
 NLI_PASS = _env_float("NLI_PASS", 0.5)  # entailment probability for PASS
 NLI_FAIL_CONTRADICTION = _env_float("NLI_FAIL_CONTRADICTION", 0.5)  # contradiction probability for FAIL
@@ -251,4 +251,6 @@ CONTEXT_EXPANSION = _env_str("CONTEXT_EXPANSION", "1") == "1"  # N2c: give the L
 CONTEXT_EXPANSION_TOP = _env_int("CONTEXT_EXPANSION_TOP", 2)  # only the best N passages are expanded (keeps prompts short)
 CHUNK_PARENT_CHARS = _env_int("CHUNK_PARENT_CHARS", 1200)
 AGREE_NUMBER_WINDOW = _env_int("AGREE_NUMBER_WINDOW", 6)  # words around a number that name its metric
-AGREE_MIN_RELEVANCE = _env_float("AGREE_MIN_RELEVANCE", 0.3)  # a paper is quoted only if its passage is clearly on topic
+AGREE_MIN_RELEVANCE = _env_float("AGREE_MIN_RELEVANCE", 0.3)
+AGREE_CONTRADICTION_OVERLAP = _env_float("AGREE_CONTRADICTION_OVERLAP", 0.3)  # statements must share this many key words
+AGREE_CONTRADICTION_PROB = _env_float("AGREE_CONTRADICTION_PROB", 0.8)  # contradiction probability, both directions  # a paper is quoted only if its passage is clearly on topic

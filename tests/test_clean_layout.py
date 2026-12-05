@@ -113,6 +113,17 @@ class HighlightTests(unittest.TestCase):
         self.assertEqual(len(result["annotations"]), 2)  # one box per printed line
         self.assertGreaterEqual(result["coverage"], 0.99)
 
+    def test_footnote_marker_on_the_page_does_not_break_the_highlight(self):
+        doc = fitz.open()
+        page = doc.new_page()
+        page.insert_text((50, 80), "Prior to processing a query, we employ the omni-moderation-latest2", fontsize=11)
+        page.insert_text((50, 95), "model for safeguarding against potentially harmful content.", fontsize=11)
+        result = highlight(doc.tobytes(), 1, "Prior to processing a query, we employ the omni-moderation-latest model "
+                                              "for safeguarding against potentially harmful content.")
+        self.assertTrue(result["found"])
+        self.assertEqual(len(result["annotations"]), 2)  # one box per line, no gaps
+        self.assertLess(result["annotations"][0]["x"], 55)  # starts at "Prior", not mid-line
+
     def test_unrelated_passage_is_not_highlighted(self):
         doc = fitz.open()
         doc.new_page().insert_text((50, 80), "Only this sentence is printed on the page.", fontsize=11)
@@ -159,6 +170,38 @@ class SuggestionAndRefusalTests(unittest.TestCase):
         self.assertEqual(closest_sentence("What does omni-moderation-latest do to a query?", passage, "2 Pipeline"),
                          ["Prior to processing a query, we employ the omni-moderation-latest model for safeguarding."])
         self.assertEqual(closest_sentence("What is the price of a GPU?", "Cats sit on mats in the sunny garden."), [])
+
+
+class AgreeContradictionTests(unittest.TestCase):
+    class _AlwaysContradicts:  # an NLI model that calls everything a contradiction
+        def probabilities(self, a, b):
+            return {"contradiction": 0.99, "entailment": 0.0, "neutral": 0.01}
+
+    def test_different_topics_are_never_a_contradiction(self):
+        from app.generation.agree import is_contradiction
+
+        self.assertFalse(is_contradiction("transformer-based reranker, pre-trained on a large-scale corpus.",
+                                          "Hallucinated citations are categorized as full hallucination.",
+                                          self._AlwaysContradicts()))
+
+    def test_same_topic_opposite_claims_are_a_contradiction(self):
+        from app.generation.agree import is_contradiction
+
+        self.assertTrue(is_contradiction("GPT-4o hallucinates citations 78-90% of the time.",
+                                         "GPT-4o rarely hallucinates citations.", self._AlwaysContradicts()))
+
+    def test_meaning_check_is_on_by_default_and_shared(self):
+        import importlib
+
+        from app import config
+
+        saved = os.environ.pop("NLI_ENABLED", None)
+        try:
+            self.assertTrue(importlib.reload(config).NLI_ENABLED)
+        finally:
+            if saved is not None:
+                os.environ["NLI_ENABLED"] = saved
+            importlib.reload(config)
 
 
 class PageViewerTests(unittest.TestCase):

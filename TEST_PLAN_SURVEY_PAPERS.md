@@ -87,7 +87,7 @@ python scripts/compare_retrievers.py
 | Cross-paper synthesis | **Compare papers** mode: `Compare how these papers retrieve and rerank evidence` | One row per paper (6 rows) + a **Research Gaps** section. All 6 papers appear. |
 | Isolated chats | Open a **new chat** (no uploads) and ask Q4 | "No documents in this chat yet". The other chat's papers are not visible. |
 | Upload limit | Upload all 6 papers plus any PDF over 15 MB | The 6 are read; the big one fails with "exceeds the 15 MB limit". Any number of files is fine up to 200 MB per chat. |
-| Prompt refiner | Turn on **✨ Prompt refiner**, type `deepera reranking how good` → **✨ Refine** | A precise question appears (e.g. about DeepEra's improvement over other rerankers). **Use suggestion** → answer mentions **up to 8% relative improvement**. |
+| Prompt refiner | Type `deepera reranking how good` in the message bar → press **✨** | The text is replaced by a precise question (e.g. about DeepEra's improvement over other rerankers); press **✨** again → your original text comes back; press ✨ once more and **➤** → answer mentions **up to 8% relative improvement**. |
 | Interface | Toggle the dark theme; scroll down | The mode bar stays pinned; the theme switches cleanly. |
 
 ---
@@ -133,9 +133,8 @@ After the Compare run (Extras), open **📚 Citations** → **Table check** at t
 ### N7 · Large files
 The survey PDFs are probably under 5 MB. Upload any PDF **over 5 MB** in a fresh chat. **Pass:** a size warning appears, but it still indexes.
 
-### N8 · Meaning check (off)
-**Pass with it off:** the UI says checking is by wording only.
-Optional: restart the backend with `NLI_ENABLED=1` (downloads 283 MB once) and ask Q6. Sources then show a meaning label. Turn it off afterwards.
+### N8 · Meaning check (on)
+On by default (the 283 MB model downloads once, in the background, when the backend starts). Ask Q6: **📚 Citations** shows a meaning label (entailed / weak), and the Sentence check no longer says "meaning check is off".
 
 ### N9 · PDF side panel with highlight
 On Q1's answer, click **📄 Open top source** (or **📚 Citations** → **📄 Open** on any passage). **Pass:**

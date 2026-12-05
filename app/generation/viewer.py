@@ -77,6 +77,17 @@ def _match_rects(pg: Any, passage: str) -> tuple[list[Any], float]:
             mark(at, len(needle))
             matched += len(needle)
             continue
+        # The page may print footnote or citation markers ("latest²") that the clean passage leaves out:
+        # match again with digits ignored on both sides, so the sentence is highlighted in one piece.
+        letters = [i for i, ch in enumerate(haystack) if not ch.isdigit()]
+        bare = "".join(haystack[i] for i in letters)
+        bare_needle = "".join(ch for ch in needle if not ch.isdigit())
+        at = bare.find(bare_needle) if len(bare_needle) >= config.HIGHLIGHT_MIN_SENTENCE_CHARS else -1
+        if at >= 0:
+            first, last = letters[at], letters[at + len(bare_needle) - 1]
+            mark(first, last - first + 1)
+            matched += len(needle)
+            continue
         step = config.HIGHLIGHT_PIECE_CHARS
         for i in range(0, len(needle) - step + 1, step):
             at = haystack.find(needle[i:i + step])

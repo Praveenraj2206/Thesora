@@ -81,7 +81,7 @@ Every chat starts empty and only sees its own PDFs (in memory, never saved to di
 
 <br>
 
-Optional **✨ Prompt refiner**: rewrites a rough question into a precise one that retrieves better; you choose whether to send it. Adapted from prompt-master. Code: `app/generation/prompt_refiner.py`.
+Optional **✨** button next to send: rewrites a rough question into a precise one that retrieves better; press it again to get your own text back. Nothing is sent until you choose. Adapted from prompt-master. Code: `app/generation/prompt_refiner.py`.
 
 </details>
 
@@ -98,7 +98,7 @@ A calm "paper" light theme with a one-click dark theme, citation badges, a compa
 
 **Clean extraction** (`app/ingestion/clean_layout.py`): only a paper's content is indexed. Running headers and footers, page numbers, the sideways arXiv stamp, the page-1 author / affiliation / date block, e-mail and URL footnotes, tiny figure labels, superscript citation markers and the reference list are dropped; table cells are left to their own table passage; boxed prompts and examples are kept. Two-column pages are read column by column (whole left column, then right). On the six survey papers this left 1,037 passages instead of 1,243, and every passage except one code line and one formula can be highlighted on its page. `PDF_CLEAN=0` turns it off.
 
-**Citation panel**: 📄 Open page shows the page as a sharp image (216 dpi) with the sentence that supports the answer highlighted (not the whole retrieved passage); pinch or Ctrl + scroll zooms, drag moves, and the toolbar has −, +, Fit and Go to highlight. It runs in the browser with no external scripts. `PDF_PANEL_MODE=viewer` switches back to the pdf.js viewer.
+**Citation panel**: 📄 Open shows the page as a sharp image (216 dpi) with the sentence that supports the answer highlighted in yellow (not the whole retrieved passage; footnote markers on the page do not break the highlight); pinch or Ctrl + scroll zooms, drag moves, and the toolbar has −, +, Fit and Go to highlight. It runs in the browser with no external scripts. `PDF_PANEL_MODE=viewer` switches back to the pdf.js viewer.
 
 **Pipeline:** PDF → PyMuPDF text + section detection → chunks (512 characters, 100 overlap) → all-MiniLM-L6-v2 embeddings → FAISS + BM25 → RRF fusion → cross-encoder rerank → Ollama → citation verification → FastAPI → Streamlit.
 
@@ -194,7 +194,7 @@ time the backend starts. After that, `export THESORA_OFFLINE=1` makes it use onl
 python -m unittest discover -s tests -v
 ```
 
-Expected: `Ran 68 tests ... OK`. These tests need neither Ollama nor any model downloads.
+Expected: `Ran 112 tests ... OK` (about 2 minutes). These tests need neither Ollama nor any model downloads.
 
 </details>
 
@@ -260,17 +260,12 @@ python scripts/verify_backend.py
 
 <br>
 
-**Prompt refiner (optional).** Turn on **✨ Prompt refiner** above the conversation. Type a rough
-question, for example `deepera reranking how good`, and press **✨ Refine**. Thesora suggests a precise version,
-such as *"How much does DeepEra improve over other rerankers?"*,
-with a one-line reason. Then choose:
-
-- **Use suggestion** sends the refined question.
-- **Edit it** puts the suggestion in the box so you can change it first.
-- **Send my original** sends your text unchanged.
-
-In **Compare papers** mode it refines a comparison topic instead of a question. It never answers the
-question itself and never sends anything without your click. It takes about 5–10 seconds on a CPU.
+**Prompt refiner (optional).** Type a rough question in the message bar, for example
+`deepera reranking how good`, and press **✨** (next to the send button **➤**). Your text is replaced by a precise
+version, such as *"How much does DeepEra improve over other rerankers?"*, with a one-line reason above the bar.
+Press **✨** again to go back to exactly what you typed. Nothing is sent until you press **➤** or Enter, so you can
+also edit the suggestion first. In **Compare papers** mode it refines a comparison topic instead of a question. It
+never answers the question itself. It takes about 5–10 seconds on a CPU.
 
 **Dark theme.** Use the **🌙 Dark** switch at the top right. The choice is saved in the page address
 (`?theme=dark`), so it survives a refresh. To make dark the default, set `UI_DEFAULT_THEME=dark`.
@@ -303,7 +298,7 @@ DeepEra, HySemRAG, the Agentic Hybrid RAG framework, OpenScholar and PaperQA), t
 | Agree? | (Agree? mode) `citation accuracy`, then `cost per question` | 4 papers quoted; then "Only one paper discusses this topic" (PaperQA, $0.18) |
 | New chat | Click **New chat**, then ask `What is LitQA?` | No documents loaded in this chat |
 | Upload limit | Select a PDF over 15 MB | Rejected: "file exceeds the 15 MB limit"; more than 200 MB in one chat is refused too |
-| Prompt refiner | Turn on **✨ Prompt refiner**, type `deepera reranking how good`, press **✨ Refine** | A precise question about DeepEra's reranking results; **Use suggestion** answers it |
+| Prompt refiner | Type `deepera reranking how good` in the message bar, press **✨** (press it again to undo), then **➤** | A precise question about DeepEra's reranking results; **Use suggestion** answers it |
 
 The full walk-through with reasons for every question is in `TEST_PLAN_SURVEY_PAPERS.md`.
 
@@ -474,8 +469,8 @@ ui/styles.py               light and dark themes (all colours and CSS)
 
 ## Known limits
 
-- Citation checking is word-based by default. The meaning check (N8) judges logical support but is off by
-  default because its smallest model is 283 MB; turn it on with `NLI_ENABLED=1`.
+- The meaning check (N8) is on by default: its model (283 MB) downloads once and the first question after
+  starting the backend takes about 17 s longer while it loads. `NLI_ENABLED=0` turns it off (word-based checks only).
 - Questions that share no key terms with the papers can be refused even when the answer is there; the prompt
   refiner (or `MULTI_QUERY=1`) usually fixes it.
 - Look-alike passages from another paper can still be cited (stress test: citation precision 0.50), and a
@@ -498,7 +493,9 @@ Click a feature to open it. ✅ done · ⚠️ done with a limit or switched off
 
 <br>
 
-- **Mode bar** (Ask a question · Compare papers · Agree? · ✨ Prompt refiner) stays pinned at the top while you scroll.
+- **Mode bar** (Ask a question · Compare papers · Agree?) stays pinned at the top while you scroll.
+- **Message bar** at the bottom of the chat column (it never runs under the side panel): type, **✨** to refine
+  (again to undo), **➤** or Enter to send.
 - **Under every answer** one row of four buttons keeps the card small:
   - **📚 Citations (n)** opens a pop-up with the confidence bar and every retrieved passage: label, ✓ Verified,
     rel score, a short preview with the supporting sentence marked, and its own **📄 Open** and **💡 Explain**.
@@ -520,8 +517,8 @@ Click a feature to open it. ✅ done · ⚠️ done with a limit or switched off
   hides it.
 - Small notes under an answer: part chips for multi-part questions, "N claims removed" after self-repair, and
   "No evidence from … — silence is not disagreement".
-- **✨ Prompt refiner** (mode bar): type a rough question, press **✨ Refine**, then **Use suggestion**,
-  **Edit it** or **Send my original**.
+- **✨ Prompt refiner**: the ✨ button in the message bar (see above); the Explain panel's follow-up box has
+  **✨ Refine** too.
 - Sidebar: uploaded files and this chat's papers show three at a time (scroll for more); **Glossary** lists the
   most used abbreviations first (five visible, scroll for more); **Download .bib**, **Download notes (.md)**.
 
@@ -586,16 +583,16 @@ Questions with several parts (`?`, `;`, "as well as", "and also"; each part 4+ w
 
 <br>
 
-Up to 15 MB per PDF (`MAX_UPLOAD_MB`), a warning above 5 MB (`LARGE_FILE_WARN_MB`), and at most 200 MB of PDFs per chat (`MAX_SESSION_PDF_MB`), any number of files with a friendly error. Still 10 PDFs per upload.
+Up to 15 MB per PDF (`MAX_UPLOAD_MB`), a warning above 5 MB (`LARGE_FILE_WARN_MB`), and at most 200 MB of PDFs per chat (`MAX_SESSION_PDF_MB`), any number of files, with a friendly error when a limit is hit.
 
 </details>
 
 <details>
-<summary><b>N8 · Meaning check (NLI)</b> — ⚠️ built, off</summary>
+<summary><b>N8 · Meaning check (NLI)</b> — ✅ on</summary>
 
 <br>
 
-A local NLI model checks whether the cited passage really supports each claim (entailed / weak / contradicted; contradiction always fails). Off because the smallest suitable model is 283 MB, over the 200 MB budget. Turn on with `NLI_ENABLED=1` (downloads `cross-encoder/nli-deberta-v3-xsmall` once). Without it, checking is by wording only and the UI says so.
+A local NLI model (`cross-encoder/nli-deberta-v3-xsmall`, 283 MB, downloaded once and shared by all chats) checks whether the cited passage really *means* what each claim says: entailed / weak / contradicted; a contradiction always fails the sentence. **On by default** (`NLI_ENABLED=0` turns it off). Measured on the golden answers: no correct answer was ever called contradicted (highest contradiction score 0.19 against a 0.5 threshold), and none of 10 number-altered answers was accepted (6 caught as contradictions, 4 as weak). About 35 ms per sentence on a CPU. In **Agree?** a contradiction (severity 3) is reported only when the two quotes share at least 30% of their key words and the model is ≥ 0.8 sure in both directions, so sentences about different systems are not mistaken for disagreements.
 
 </details>
 
@@ -604,7 +601,7 @@ A local NLI model checks whether the cited passage really supports each claim (e
 
 <br>
 
-Click **📄 [n] p.X** under an answer: the page splits 70/30 and the cited page opens on the right with the passage outlined. PDFs are served from memory only. If the viewer clips the page in a narrow panel, use `PDF_PANEL_MODE=image` (a highlighted page image that always fits; also the automatic fallback).
+Click **📄 Open source** under an answer (or **📄 Open** in 📚 Citations): the chat narrows and the cited page opens on the right with the sentence that supports the answer highlighted in yellow. The page is a sharp 216 dpi image: pinch or Ctrl + scroll to zoom, drag to move, −, +, Fit and Go to highlight. PDFs are served from memory only. `PDF_PANEL_MODE=viewer` switches to the pdf.js viewer.
 
 </details>
 
@@ -627,7 +624,7 @@ If a sentence fails the check, the model gets one stricter retry; anything still
 </details>
 
 <details>
-<summary><b>N12 · "Agree?" mode</b> — ✅ (numbers only while N8 is off)</summary>
+<summary><b>N12 · "Agree?" mode</b> — ✅ numbers and contradictions</summary>
 
 <br>
 

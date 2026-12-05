@@ -20,6 +20,7 @@ from app.core.errors import SessionNotFoundError
 from app.embeddings.embedder import Embedder
 from app.generation.llm import BaseLLM, OllamaLLM
 from app.ingestion.chunker import DocumentChunker
+from app.generation.trust import NLIChecker
 from app.pipelines.rag import ResearchAssistant
 from app.retrieval.retriever import Reranker
 
@@ -63,6 +64,7 @@ class SessionManager:
         self.embedder = embedder or Embedder()
         self.reranker = reranker or Reranker()
         self.llm: BaseLLM = llm or OllamaLLM()
+        self.nli = NLIChecker()  # one meaning-check model shared by every chat (loaded once)
         self._ttl_s = ttl_s
         self._max_sessions = max(1, max_sessions)
         self._clock = clock
@@ -95,7 +97,8 @@ class SessionManager:
                 logger.info("Session %s evicted (MAX_SESSIONS=%d)", oldest.session_id, self._max_sessions)
             session_id = uuid.uuid4().hex
             assistant = ResearchAssistant(
-                embedder=self.embedder, reranker=self.reranker, llm=self.llm, chunker=self._shared_chunker()
+                embedder=self.embedder, reranker=self.reranker, llm=self.llm, chunker=self._shared_chunker(),
+                nli=self.nli,
             )
             session = Session(session_id, assistant, created_at=now, last_used=now)
             self._sessions[session_id] = session
@@ -141,3 +144,5 @@ class SessionManager:
         self.embedder.warm_up()
         self.reranker.model()
         self._shared_chunker()
+        if self.nli.enabled:
+            _ = self.nli.available  # downloads (first run) and loads the meaning-check model in the background
