@@ -300,7 +300,7 @@ DeepEra, HySemRAG, the Agentic Hybrid RAG framework, OpenScholar and PaperQA), t
 | Upload limit | Select a PDF over 15 MB | Rejected: "file exceeds the 15 MB limit"; more than 200 MB in one chat is refused too |
 | Prompt refiner | Type `deepera reranking how good` in the message bar, press **✨** (press it again to undo), then **➤** | A precise question about DeepEra's reranking results; **Use suggestion** answers it |
 
-The full walk-through with reasons for every question is in `TEST_PLAN_SURVEY_PAPERS.md`.
+The project summary, architecture and measured results are in `PROJECT_REPORT.md`.
 
 If a longer answer shows **⚠️ unverified** on a citation, that's F3 working: the model reworded or combined
 claims more than the cited passage directly supports, and Thesora flags it rather than hiding it.
