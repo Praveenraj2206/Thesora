@@ -244,13 +244,14 @@ python scripts/verify_backend.py
    **Ingest papers**. Each paper then appears under **In this chat** with its pages and passages.
 3. Keep **Ask a question** selected, type your question in the box at the bottom and press Enter.
 4. Read the answer card:
-   - The small numbered badges are citations. An amber badge means that claim could not be verified.
-   - The **Confidence** meter is green (high), amber (medium) or red (low).
-   - Each source card shows the paper, page and section, with **✓ Verified** or **! Unverified**, and a
-     relevance bar. Click a card to read the exact passage.
-   - A **"Not answered from your papers"** notice means the papers don't contain the answer.
+   - The small numbered badges are citations (hover one to see its paper and page).
+   - The toolbar under the answer has **📚 Citations** (confidence bar and every passage with ✓ Verified or
+     ! Unverified), **📄 Open source** (the page with the supporting sentence highlighted), **💡 Explain** and
+     **✨ Suggested questions**.
+   - A **"Not answered from your papers"** notice means the papers don't contain the answer; the closest
+     sentence the papers do say is shown below it.
 5. To compare papers, select **Compare papers** and type a topic, for example
-   `memory errors and false familiarity`. You get one table row per paper and a **Research Gaps** section.
+   `how these papers retrieve and rerank evidence`. You get one table row per paper and a **Research Gaps** section.
 6. Click **＋ New chat** to start over with no documents. Refreshing the page does the same.
 
 </details>
@@ -277,7 +278,7 @@ never answers the question itself. It takes about 5–10 seconds on a CPU.
 
 <br>
 
-Upload the six papers in `data/papers/` (the RAG-for-science papers from our literature survey: Ai2 Scholar QA,
+Upload the six papers in `data/papers/` (also in `data/papers/Sample 1/`; `data/papers/Sample 2/` holds six biomedical RAG papers for a second test set) (the RAG-for-science papers from our literature survey: Ai2 Scholar QA,
 DeepEra, HySemRAG, the Agentic Hybrid RAG framework, OpenScholar and PaperQA), then ask:
 
 | Feature | Question | Expected result |
@@ -298,7 +299,7 @@ DeepEra, HySemRAG, the Agentic Hybrid RAG framework, OpenScholar and PaperQA), t
 | Agree? | (Agree? mode) `citation accuracy`, then `cost per question` | 4 papers quoted; then "Only one paper discusses this topic" (PaperQA, $0.18) |
 | New chat | Click **New chat**, then ask `What is LitQA?` | No documents loaded in this chat |
 | Upload limit | Select a PDF over 15 MB | Rejected: "file exceeds the 15 MB limit"; more than 200 MB in one chat is refused too |
-| Prompt refiner | Type `deepera reranking how good` in the message bar, press **✨** (press it again to undo), then **➤** | A precise question about DeepEra's reranking results; **Use suggestion** answers it |
+| Prompt refiner | Type `deepera reranking how good` in the message bar, press **✨** (press it again to undo), then **➤** | The box shows a precise question about DeepEra's reranking results; sending it gets a cited answer |
 
 The project summary, architecture and measured results are in `PROJECT_REPORT.md`.
 
