@@ -7,6 +7,20 @@ contain the answer, Thesora says so instead of guessing.**
 It runs completely on your own computer: a local Ollama model (`qwen3:4b-instruct`), CPU only, no API
 keys, no cloud. Built with Python 3.11, FastAPI and Streamlit, and tested on Windows.
 
+📘 **Full project documentation** (architecture, every feature, results, testing, limits): [THESORA_PROJECT.md](THESORA_PROJECT.md)
+
+## Screenshots
+
+| Answer with its source opened and highlighted | Citations: confidence and checked passages |
+|---|---|
+| ![Answer](docs/screenshots/02-answer-with-source.png) | ![Citations](docs/screenshots/03-citations.png) |
+| **💡 Explain panel** | **Honest refusal with the closest passage** |
+| ![Explain](docs/screenshots/04-explain.png) | ![Refusal](docs/screenshots/05-refusal.png) |
+| **Compare papers: table + research gaps** | **Agree?: each paper's position, quoted** |
+| ![Compare](docs/screenshots/06-compare.png) | ![Agree](docs/screenshots/07-agree.png) |
+| **Dark theme** | **Start screen** |
+| ![Dark](docs/screenshots/08-dark.png) | ![Home](docs/screenshots/01-home.png) |
+
 ---
 
 ## What Thesora does (Phase 1)
@@ -308,7 +322,7 @@ DeepEra, HySemRAG, the Agentic Hybrid RAG framework, OpenScholar and PaperQA), t
 | Upload limit | Select a PDF over 15 MB | Rejected: "file exceeds the 15 MB limit"; more than 200 MB in one chat is refused too |
 | Prompt refiner | Type `deepera reranking how good` in the message bar, press **✨** (press it again to undo), then **➤** | The box shows a precise question about DeepEra's reranking results; sending it gets a cited answer |
 
-Step-by-step checks for every feature (visible, background and terminal) are in `FEATURE_CHECKS.md`; the project summary and measured results are in `PROJECT_REPORT.md`.
+The full description of every feature, the measured results and the test list are in [THESORA_PROJECT.md](THESORA_PROJECT.md).
 
 If a longer answer shows **⚠️ unverified** on a citation, that's F3 working: the model reworded or combined
 claims more than the cited passage directly supports, and Thesora flags it rather than hiding it.
@@ -443,25 +457,34 @@ Other common ones: `RELEVANCE_FLOOR`, `MAX_FILES_PER_REQUEST`, `MAX_UPLOAD_MB`, 
 
 ```
 app/
-  api/main.py              FastAPI endpoints, upload validation, friendly errors
-  config.py                every setting (env-overridable)
-  core/                    data classes + error types
-  embeddings/embedder.py   MiniLM embeddings (normalised vectors)
-  generation/llm.py        BaseLLM, Ollama client, prompts
-  generation/verifier.py   F3 citation verification
-  generation/prompt_refiner.py  optional question refiner (adapted from prompt-master)
-  ingestion/               PDF loading (sections) + chunking
-  pipelines/rag.py         ask / synthesize, F4 abstention + confidence
-  pipelines/sessions.py    isolated per-chat indexes, expiry
-  retrieval/retriever.py   F1 hybrid + RRF, F2 rerank + floor
-  store/vector_store.py    in-memory FAISS store
-data/papers/               sample papers (the six survey papers on RAG for science)
-data/eval/                 question sets + script results
-scripts/                   evaluate.py, compare_retrievers.py, verify_backend.py
-tests/                     test_core.py (pipeline), test_api.py (sessions, upload limit, errors),
-                           test_refiner.py (prompt refiner)
-ui/streamlit_app.py        Streamlit chat interface
-ui/styles.py               light and dark themes (all colours and CSS)
+  api/main.py                FastAPI endpoints, upload validation, readable errors
+  config.py                  every setting (each overridable by an environment variable)
+  core/                      data classes and error types
+  embeddings/embedder.py     MiniLM embeddings
+  ingestion/pdf_loader.py    PDF text with sections and pages
+  ingestion/clean_layout.py  header/footer/stamp/author/footnote/reference removal, column order
+  ingestion/layout.py        tables as passages, column detection
+  ingestion/chunker.py       512-character chunks with 100 overlap
+  retrieval/retriever.py     BM25 + dense + RRF, cross-encoder rerank, floor, table slot
+  store/vector_store.py      in-memory FAISS store
+  generation/llm.py          Ollama client and prompts
+  generation/verifier.py     citation verification (F3)
+  generation/trust.py        metadata, paper names, sentence report, NLI, self-repair, evidence sentences
+  generation/agree.py        Agree? positions and conflicts (N12)
+  generation/viewer.py       highlight, explain, glossary, suggestions
+  generation/prompt_refiner.py  ✨ refiner
+  pipelines/rag.py           ask, compare, agree, explain, suggest (the whole pipeline)
+  pipelines/sessions.py      isolated in-memory chats with expiry
+ui/
+  streamlit_app.py           the interface
+  styles.py                  light and dark themes, layout CSS
+  page_viewer.py             zoomable page with highlight
+  text_format.py             answer and table formatting
+scripts/                     evaluation, retrieval comparison, checks, stress test
+tests/                       117 unit tests
+data/papers/                 sample papers (survey set, Sample 1, Sample 2)
+data/eval/                   golden questions, stress cases, results
+docs/screenshots/            interface screenshots
 ```
 
 </details>
@@ -558,7 +581,7 @@ Each table becomes its own passage (`chunk_type="table"`, markdown rows, headed 
 </details>
 
 <details>
-<summary><b>N2 · Search upgrades (three toggles)</b> — ⚠️ all off by default</summary>
+<summary><b>N2 · Search upgrades (three toggles)</b> — ⚠️ context expansion on, the other two off by default</summary>
 
 <br>
 
@@ -625,7 +648,7 @@ A local NLI model (`cross-encoder/nli-deberta-v3-xsmall`, 283 MB, downloaded onc
 
 <br>
 
-Click **📄 Open source** under an answer (or **📄 Open** in 📚 Citations): the chat narrows and the cited page opens on the right with the sentence that supports the answer highlighted in yellow. The page is a sharp 216 dpi image: pinch or Ctrl + scroll to zoom, drag to move, −, +, Fit and Go to highlight. PDFs are served from memory only. `PDF_PANEL_MODE=viewer` switches to the pdf.js viewer.
+Each new answer opens its top source in the side panel automatically (a refusal keeps the last page); **📄 Open source** under an answer or **📄 Open** in 📚 Citations shows any other passage. The cited page appears with the sentence that supports the answer highlighted in yellow. The page is a sharp 216 dpi image: pinch or Ctrl + scroll to zoom, drag to move, −, +, Fit and Go to highlight. PDFs are served from memory only. `PDF_PANEL_MODE=viewer` switches to the pdf.js viewer.
 
 </details>
 

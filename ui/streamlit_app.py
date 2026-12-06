@@ -504,7 +504,7 @@ def render_citation(panel: dict[str, Any]) -> None:
                                timeout=REQUEST_TIMEOUT_S)
             png.raise_for_status()
             components.html(viewer_html(png.content, hl["page_width"], hl["page_height"], hl["annotations"],
-                                        config.PANEL_HEIGHT_PX, panel["label"]),
+                                        config.PANEL_HEIGHT_PX, panel["label"], dark=bool(st.session_state.get("dark_mode"))),
                             height=config.PANEL_HEIGHT_PX + 44)
             return
         if pdf_viewer is None or config.PDF_PANEL_MODE == "image":

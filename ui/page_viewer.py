@@ -16,21 +16,23 @@ from typing import Any, Sequence
 
 
 def viewer_html(png: bytes, page_width: float, page_height: float, boxes: Sequence[dict[str, Any]],
-                height: int, label: str = "") -> str:
-    """HTML for one page. ``boxes`` are highlight rectangles in PDF points (x, y, width, height; top-left origin)."""
+                height: int, label: str = "", dark: bool = False) -> str:
+    """HTML for one page. ``boxes`` are highlight rectangles in PDF points (x, y, width, height; top-left origin).
+    ``dark`` follows Thesora's own theme switch (the browser's colour scheme can differ from it)."""
     image = base64.b64encode(png).decode("ascii")
     rects = [{"x": b["x"] / page_width, "y": b["y"] / page_height,
               "w": b["width"] / page_width, "h": b["height"] / page_height} for b in boxes]
     return _TEMPLATE.replace("__IMG__", image).replace("__RECTS__", json.dumps(rects)) \
         .replace("__RATIO__", f"{page_height / page_width:.6f}").replace("__HEIGHT__", str(height)) \
-        .replace("__LABEL__", html.escape(label)).replace("__HAS__", "true" if rects else "false")
+        .replace("__LABEL__", html.escape(label)).replace("__HAS__", "true" if rects else "false") \
+        .replace("__THEME__", "dark" if dark else "light")
 
 
 _TEMPLATE = r"""<!doctype html>
-<html><head><meta charset="utf-8">
+<html class="__THEME__"><head><meta charset="utf-8">
 <style>
   :root { --bg:#f6f4ef; --ink:#2b2a27; --line:#d9d4c7; --btn:#ffffff; --mark:rgba(255,235,59,.65); --edge:#e08a00; }
-  @media (prefers-color-scheme: dark) { :root { --bg:#1d1d1b; --ink:#ece9e1; --line:#3a3934; --btn:#2a2926; } }
+  :root.dark { --bg:#1d1d1b; --ink:#ece9e1; --line:#3a3934; --btn:#2a2926; }
   html, body { margin:0; padding:0; background:transparent; font:13px system-ui, -apple-system, Segoe UI, sans-serif; color:var(--ink); }
   .bar { display:flex; gap:6px; align-items:center; margin:0 0 6px; flex-wrap:wrap; }
   .bar button { border:1px solid var(--line); background:var(--btn); color:var(--ink); border-radius:8px;
