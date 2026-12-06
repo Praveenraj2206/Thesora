@@ -14,6 +14,10 @@ from app import config
 _SENT = re.compile(r"(?<=[.!?])\s+")
 _WORD = re.compile(r"[a-z][a-z-]{2,}")
 _NUM = re.compile(r"\d+(?:\.\d+)?")
+# citations are not results: "(Singhal et al., 2023a)", "Liu et al. (2023)", "[8, 9]", "[12–14]"
+_CITATION = re.compile(r"\[\s*\d+(?:\s*[,;–-]\s*\d+)*\s*\]"
+                       r"|\b[A-Z][\w'’-]+(?:\s+(?:et\s+al\.|and\s+[A-Z][\w'’-]+))?,?\s*\(?(?:19|20)\d{2}[a-z]?\)?"
+                       r"|(?<![\d.,])(?:19|20)\d{2}[a-z](?![\w])")
 _STOP = {"the", "and", "for", "with", "that", "this", "from", "were", "was", "are", "than", "more", "less", "which",
          "per", "each", "using", "used", "based", "about", "into", "over", "our", "their", "its", "has", "have", "had",
          "also", "all", "can", "may", "such", "these", "those", "between", "both", "most", "only", "other"}
@@ -48,8 +52,8 @@ def position(passage: str, topic: str) -> str:
 
 
 def numbers_with_context(sentence: str) -> dict[str, set[str]]:
-    """Map each metric word near a number to the numbers it appears with."""
-    tokens = sentence.lower().split()
+    """Map each metric word near a number to the numbers it appears with (citations are ignored)."""
+    tokens = _CITATION.sub(" ", sentence).lower().split()
     found: dict[str, set[str]] = {}
     for i, tok in enumerate(tokens):
         for num in _NUM.findall(tok):

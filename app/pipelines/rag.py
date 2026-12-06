@@ -169,6 +169,7 @@ class ResearchAssistant:
         self.pdf_bytes[name] = pdf_path.read_bytes()
         self.glossary = merge_glossary(self.glossary, build_glossary(pages, name))
         self.paper_names[name] = paper_names(self.metadata[name], pages)
+        self._mention_cache: dict[str, dict[str, int]] = {}  # name -> mentions per paper (reset on every upload)
         if self._chunker is None:
             self._chunker = DocumentChunker()
         chunks = self._chunker.chunk_pages(pages)
@@ -274,6 +275,8 @@ class ResearchAssistant:
         owners: dict[str, tuple[int, str]] = {}  # name -> (strength, paper); a shared name goes to its strongest paper
         for doc_id, names in self.paper_names.items():
             for name, strength in names.items():
+                if strength < 500 and not self._distinct(name, doc_id):  # a repeated term, not the title or author
+                    continue
                 if name.lower() not in owners or strength > owners[name.lower()][0]:
                     owners[name.lower()] = (strength, doc_id)
         scope, unnamed = set(), question
@@ -285,6 +288,23 @@ class ResearchAssistant:
         if not scope or len(scope) >= len(self.paper_names):
             return None, question
         return scope, " ".join(unnamed.split())
+
+    def _distinct(self, name: str, doc_id: str) -> bool:
+        """A repeated mixed-case name ("LitQA", "MIRAGE") names a paper only if that paper uses it clearly more
+        often than every other paper; terms many papers share ("PubMed", "OpenAI") are not paper names."""
+        cache = getattr(self, "_mention_cache", None)
+        if cache is None:
+            cache = self._mention_cache = {}
+        if name not in cache:
+            pattern = re.compile(rf"(?<![\w-]){re.escape(name)}(?![\w-])", re.IGNORECASE)
+            counts: dict[str, int] = {}
+            for chunk in getattr(getattr(self, "store", None), "_chunks", []):
+                if chunk.chunk_type == "text":
+                    counts[chunk.doc_id] = counts.get(chunk.doc_id, 0) + len(pattern.findall(chunk.text))
+            cache[name] = counts
+        counts = cache[name]
+        others = max((n for d, n in counts.items() if d != doc_id), default=0)
+        return counts.get(doc_id, 0) >= config.PAPER_NAME_DISTINCT_RATIO * others
 
     def _subject(self, doc_id: str) -> str:
         """Words naming a paper (file name, title, first author) - ignored when checking a claim's wording."""

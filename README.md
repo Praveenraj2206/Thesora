@@ -90,7 +90,7 @@ Optional **✨** button next to send: rewrites a rough question into a precise o
 
 <br>
 
-A calm "paper" light theme with a one-click dark theme, citation badges, a compact citations pop-up and a confidence meter. Code: `ui/streamlit_app.py`, `ui/styles.py`.
+A calm "paper" light theme with a one-click dark theme (one round 🌙 / ☀️ button), an app-style Thesora logo, citation badges, a compact citations pop-up and a confidence meter. Once papers are loaded the page uses the full screen width: the chat on the left and a fixed side panel on the right that always shows the latest answer's source page (big enough to read). Questions run in the background, so you can open sources and explanations while the CPU is still answering. Code: `ui/streamlit_app.py`, `ui/styles.py`.
 
 </details>
 
@@ -194,7 +194,7 @@ time the backend starts. After that, `export THESORA_OFFLINE=1` makes it use onl
 python -m unittest discover -s tests -v
 ```
 
-Expected: `Ran 112 tests ... OK` (about 2 minutes). These tests need neither Ollama nor any model downloads.
+Expected: `Ran 117 tests ... OK` (about 2 minutes). These tests need neither Ollama nor any model downloads.
 
 </details>
 
@@ -242,7 +242,13 @@ python scripts/verify_backend.py
 1. In the left sidebar, check for the green **"Ready · qwen3:4b-instruct"** badge.
 2. Under **Library**, click **Upload** (or drag PDFs onto the box) and choose your PDFs (any number, up to 15 MB each and 200 MB per chat), then click
    **Ingest papers**. Each paper then appears under **In this chat** with its pages and passages.
-3. Keep **Ask a question** selected, type your question in the box at the bottom and press Enter.
+3. Keep **Ask a question** selected, type your question in the box at the bottom and press Enter (or **➤**).
+   While Thesora answers, a card shows what it is doing and the seconds elapsed. The rest of the page keeps
+   working: you can open sources, switch panel tabs or use 💡 Explain on an earlier answer meanwhile. A new
+   question can be sent once the current answer is ready (your typed text stays in the box).
+   When the answer arrives, the **side panel on the right opens its top source automatically**, scrolled to the
+   supporting sentence highlighted in yellow. Every new answer updates it; a refusal (confidence 0) leaves the
+   last page in place.
 4. Read the answer card:
    - The small numbered badges are citations (hover one to see its paper and page).
    - The toolbar under the answer has **📚 Citations** (confidence bar and every passage with ✓ Verified or
@@ -268,7 +274,8 @@ Press **✨** again to go back to exactly what you typed. Nothing is sent until 
 also edit the suggestion first. In **Compare papers** mode it refines a comparison topic instead of a question. It
 never answers the question itself. It takes about 5–10 seconds on a CPU.
 
-**Dark theme.** Use the **🌙 Dark** switch at the top right. The choice is saved in the page address
+**Dark theme.** Click the round **🌙** button at the top right (it becomes **☀️** in dark mode; click it again for
+light). The choice is saved in the page address
 (`?theme=dark`), so it survives a refresh. To make dark the default, set `UI_DEFAULT_THEME=dark`.
 
 </details>
@@ -301,7 +308,7 @@ DeepEra, HySemRAG, the Agentic Hybrid RAG framework, OpenScholar and PaperQA), t
 | Upload limit | Select a PDF over 15 MB | Rejected: "file exceeds the 15 MB limit"; more than 200 MB in one chat is refused too |
 | Prompt refiner | Type `deepera reranking how good` in the message bar, press **✨** (press it again to undo), then **➤** | The box shows a precise question about DeepEra's reranking results; sending it gets a cited answer |
 
-The project summary, architecture and measured results are in `PROJECT_REPORT.md`.
+Step-by-step checks for every feature (visible, background and terminal) are in `FEATURE_CHECKS.md`; the project summary and measured results are in `PROJECT_REPORT.md`.
 
 If a longer answer shows **⚠️ unverified** on a citation, that's F3 working: the model reworded or combined
 claims more than the cited passage directly supports, and Thesora flags it rather than hiding it.
@@ -327,6 +334,16 @@ Compares dense-only, BM25-only, hybrid, hybrid + rerank, and hybrid + rerank + f
 (10 exact-term and 10 reworded), and writes `data/eval/retriever_comparison.json`.
 
 Both scripts build a fresh corpus from `data/papers/`. Pass `--docs FOLDER` to use other papers.
+
+```bash
+python scripts/survey_check.py
+```
+```bash
+python scripts/sample2_check.py
+```
+Quick checks without the language model: the six survey papers (14 questions) and the six biomedical papers in
+`data/papers/Sample 2/` (23 questions covering every feature), plus Compare coverage, Agree? topics, paper labels
+and the glossary. Expected: `14/14` and `23/23 retrieval checks pass`, Compare 6/6.
 
 **Answer quality** (v1, Windows laptop, CPU, measured on the earlier three DejaVu sample papers; re-run
 `python scripts/evaluate.py` to measure the survey papers):
@@ -474,7 +491,7 @@ ui/styles.py               light and dark themes (all colours and CSS)
   starting the backend takes about 17 s longer while it loads. `NLI_ENABLED=0` turns it off (word-based checks only).
 - Questions that share no key terms with the papers can be refused even when the answer is there; the prompt
   refiner (or `MULTI_QUERY=1`) usually fixes it.
-- Look-alike passages from another paper can still be cited (stress test: citation precision 0.50), and a
+- Some citations in the stress test do not pass verification (citation precision 0.67 with distractors), and a
   passage that is itself wrong is followed (Thesora cannot know the paper is wrong).
 - Paper details (authors, year) are auto-detected and can be wrong; correct them through the API.
 - If the reranker can't load, relevance falls back to embedding similarity, and the 0.35 threshold was
@@ -496,7 +513,9 @@ Click a feature to open it. ✅ done · ⚠️ done with a limit or switched off
 
 - **Mode bar** (Ask a question · Compare papers · Agree?) stays pinned at the top while you scroll.
 - **Message bar** at the bottom of the chat column (it never runs under the side panel): type, **✨** to refine
-  (again to undo), **➤** or Enter to send.
+  (again to undo), **➤** or Enter to send. No "Press Enter" hints clutter the boxes.
+- **Full-width workspace**: with papers loaded the chat and the side panel share the whole window (about 7 : 5),
+  so the PDF page is shown large (`PANEL_HEIGHT_PX=620`).
 - **Under every answer** one row of four buttons keeps the card small:
   - **📚 Citations (n)** opens a pop-up with the confidence bar and every retrieved passage: label, ✓ Verified,
     rel score, a short preview with the supporting sentence marked, and its own **📄 Open** and **💡 Explain**.
@@ -512,14 +531,18 @@ Click a feature to open it. ✅ done · ⚠️ done with a limit or switched off
 - **When Thesora refuses**, it shows "Closest thing your papers say (not an answer)": the sentence of the nearest
   passage that shares most with the question, quoted with its source, only when that passage is at least loosely
   related. A refused follow-up in the Explain panel also offers **Try instead** questions.
-- **Side panel**: **Citation** shows the page with the answer's supporting sentence highlighted (zoomable);
+- **Side panel (always there once papers are loaded)**: **Citation** shows the page with the answer's
+  supporting sentence highlighted (zoomable). It follows the conversation: each new answer opens its top source
+  there automatically (Compare: the first paper's best passage; Agree?: the first paper's quoted position), a
+  refused or zero-confidence answer keeps the previous page, and **📄 Open** on any passage shows that one.
   **Explain** gives a short plain-English explanation and three **Ask next** questions, answered with citations
-  in the panel, plus your own follow-up box with **✨ Refine**. Both tabs keep their content; **✕ Close panel**
-  hides it.
+  in the panel, plus an **Ask your own follow-up** bar that works like the main one (**✨** to refine and again to
+  undo, **➤** or Enter to send). Explanations, follow-ups and ✨ rewrites all run in the background with a
+  progress card, so the page never freezes. Both tabs keep their content.
 - Small notes under an answer: part chips for multi-part questions, "N claims removed" after self-repair, and
   "No evidence from … — silence is not disagreement".
-- **✨ Prompt refiner**: the ✨ button in the message bar (see above); the Explain panel's follow-up box has
-  **✨ Refine** too.
+- **✨ Prompt refiner**: the ✨ button in the message bar (see above); the Explain panel's follow-up bar has the
+  same ✨ toggle.
 - Sidebar: uploaded files and this chat's papers show three at a time (scroll for more); **Glossary** lists the
   most used abbreviations first (five visible, scroll for more); **Download .bib**, **Download notes (.md)**.
 
@@ -669,15 +692,18 @@ the current survey-paper numbers are in *Run the evaluation and retrieval compar
 | Hybrid (RRF) | 0.75 / 0.64 | 0.80 / 0.65 | 0.70 / 0.60 |
 | Hybrid + rerank + floor (Thesora) | 0.70 / 0.65 | 0.70 / 0.65 | 0.70 / 0.65 |
 
-**N13 stress test** (`stress_eval.py --limit 3`, qwen3:4b-instruct, NLI off, earlier DejaVu sample papers; the
-stress cases now use the survey-paper golden questions):
+**N13 stress test** (`stress_eval.py --limit 3`, real qwen3:4b-instruct, NLI on, the six survey papers). The model
+gets the evidence exactly as `ask()` gives it (paper-scoped search, best 2 passages, context expansion) plus the
+distractors:
 
-| Group | Citation recall | Citation precision | Distractor cited | Altered numbers repeated | Distractor ranked first |
-|---|---|---|---|---|---|
-| Noisy | 0.75 | 1.00 | 0.00 | – | 0.00 |
-| Look-alike (SSLI) | 0.67 | 0.50 | 0.33 | – | 0.00 |
-| Counterfactual | 0.86 | 0.83 | – | 0.67 | – |
+| Group | Refused | Citation recall | Citation precision | Distractor cited | Altered numbers repeated | Distractor ranked first |
+|---|---|---|---|---|---|---|
+| Noisy | 0 / 3 | 1.00 | 0.67 | 0.00 | – | 0.00 |
+| Look-alike (SSLI) | 0 / 3 | 1.00 | 0.67 | 0.00 | – | 0.33 |
+| Counterfactual | 1 / 3 | 1.00 | 0.00 | – | 0.67 | – |
 
+An earlier version gave the model one raw 500-character passage, which often held only half the answer, so it
+rightly refused most questions (abstention 0.67–1.0); the test now uses the same evidence as the app.
 Repeating altered numbers means the model follows the passage it is given; Thesora cannot detect a passage that is
 itself wrong.
 

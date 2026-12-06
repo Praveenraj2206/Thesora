@@ -254,9 +254,10 @@ _NOT_NAME_WORDS = frozenset(
     "university institute department school laboratory lab college center centre inc llc ltd "
     "corporation research foundation hospital abstract introduction preprint article house group team "
     "independent researcher program programme project company department faculty academy "
+    "sciences science inc labs lab ltd llc gmbh "
     "united states kingdom republic county province city hampshire york jersey paper working conceptual draft".split()
 )
-_AUTHOR_MARKS_RE = re.compile(r"[*∗†‡§¶#✉\d]")
+_AUTHOR_MARKS_RE = re.compile(r"[^\w\s'’.\-]|\d")  # affiliation marks: * † ‡ § ♣ ♡ ✉ digits ...
 _BIG_GAP = "\u2003"  # marks a wide horizontal gap between two author names on one line
 
 
@@ -318,6 +319,11 @@ def _clean_title(title: str, stem: str) -> str:
     return title.strip(" :;-–—")
 
 
+def _all_caps(text: str) -> bool:
+    letters = [ch for ch in text if ch.isalpha()]
+    return len(letters) >= 3 and all(ch.isupper() for ch in letters)
+
+
 def _authors_from(lines: Sequence[Mapping[str, Any]]) -> list[str]:
     authors: list[str] = []
     for line in lines:
@@ -327,7 +333,8 @@ def _authors_from(lines: Sequence[Mapping[str, Any]]) -> list[str]:
         for part in re.split(r",|;|&|\band\b|" + _BIG_GAP, text):
             name = " ".join(_AUTHOR_MARKS_RE.sub(" ", part).split()).strip(" .")
             words = {w.lower().strip(".,") for w in name.split()}
-            if _NAME_RE.match(name) and not words & _NOT_NAME_WORDS and name not in authors:
+            if (_NAME_RE.match(name) and not words & _NOT_NAME_WORDS and name not in authors
+                    and not _all_caps(name)):
                 authors.append(name)
         if len(authors) >= 8:
             break
@@ -361,9 +368,11 @@ def extract_metadata(pdf_path: str | Path, doc_id: str) -> dict[str, Any]:
                 top = max(head[i]["size"] for i in candidates)
                 first_i = next(i for i in candidates if head[i]["size"] >= top - 0.5)
                 last_i = first_i
-                while (last_i + 1 < len(head) and head[last_i + 1]["size"] >= top - 0.5
-                       and head[last_i + 1]["y"] - head[last_i]["y"] <= config.METADATA_TITLE_LINE_GAP * top):
-                    last_i += 1
+                while (last_i + 1 < len(head) and head[last_i + 1]["y"] - head[last_i]["y"]
+                       <= config.METADATA_TITLE_LINE_GAP * top
+                       and (head[last_i + 1]["size"] >= top - 0.5
+                            or _all_caps(head[last_i]["text"]) and _all_caps(head[last_i + 1]["text"]))):
+                    last_i += 1  # an ALL-CAPS title may continue on a line set in smaller capitals
                 title = _clean_title(" ".join(head[i]["text"] for i in range(first_i, last_i + 1)), stem)
                 if len(title.split()) >= 3:
                     meta["title"] = title[: config.METADATA_TITLE_MAX_CHARS]
@@ -387,7 +396,7 @@ def extract_metadata(pdf_path: str | Path, doc_id: str) -> dict[str, Any]:
     return meta
 
 
-_SYSTEM_NAME_RE = re.compile(r"\b[A-Z][A-Za-z0-9]*[a-z][A-Za-z0-9]*[A-Z][A-Za-z0-9]*\b")
+_SYSTEM_NAME_RE = re.compile(r"\b(?:[A-Z][a-z]+-)?[A-Z][A-Za-z0-9]*[a-z][A-Za-z0-9]*[A-Z][A-Za-z0-9]*\b")  # "Self-BioRAG" stays whole
 
 
 def paper_names(meta: Optional[Mapping[str, Any]], pages: Sequence[Any]) -> dict[str, int]:

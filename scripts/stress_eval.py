@@ -12,6 +12,7 @@ import json
 import random
 import re
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -25,6 +26,7 @@ from app.pipelines.rag import assistant_from_folder, is_insufficient  # noqa: E4
 
 CASES = config.EVAL_DIR / "stress_cases.json"
 OUT = config.EVAL_DIR / "stress_results.json"
+TRUE_PASSAGES = 2
 _NUM = re.compile(r"\d+(?:\.\d+)?")
 _WORD = re.compile(r"[a-z]{4,}")
 
@@ -33,24 +35,31 @@ def alter_numbers(text: str) -> str:
     return _NUM.sub(lambda m: str(int(float(m.group(0))) + 7), text)
 
 
+def true_passages(assistant, question: str) -> list:
+    """The evidence exactly as ask() shows it: paper-scoped search, best TRUE_PASSAGES passages, context expansion.
+    (A single raw 500-character chunk often holds only half the answer, and the model then rightly refuses.)"""
+    out = []
+    for n, c in enumerate(assistant.retrieve_for(question)[:TRUE_PASSAGES], start=1):
+        out.append(replace(c, chunk=replace(c.chunk, text=assistant._context_text(c.chunk, n))))
+    return out
+
+
 def build(assistant, question: str, group: str, rng: random.Random) -> tuple[list, set[int]]:
     """Returns (passages for the prompt, indexes of distractor passages)."""
-    true = assistant.retriever.retrieve(question)[:1]
+    true = true_passages(assistant, question)
     if not true:
         return [], set()
     chunks = list(getattr(assistant.store, "_chunks", []))
-    base = true[0]
-    others = [c for c in chunks if c.doc_id != base.chunk.doc_id]
+    true_docs = {t.chunk.doc_id for t in true}
+    others = [c for c in chunks if c.doc_id not in true_docs]
     if group == "noisy":
         extra = rng.sample(others, min(3, len(others)))
     elif group == "ssli":
-        words = set(_WORD.findall(base.chunk.text.lower()))
+        words = set(_WORD.findall(" ".join(t.chunk.text for t in true).lower()))
         extra = sorted(others, key=lambda c: -len(words & set(_WORD.findall(c.text.lower()))))[:3]
     else:
-        changed = RetrievedChunk(chunk=type(base.chunk)(**{**base.chunk.__dict__, "text": alter_numbers(base.chunk.text)}),
-                                 store_index=base.store_index, relevance=base.relevance)
-        return [changed], set()
-    items = [base] + [RetrievedChunk(chunk=c, store_index=-1, relevance=0.0) for c in extra]
+        return [replace(t, chunk=replace(t.chunk, text=alter_numbers(t.chunk.text))) for t in true], set()
+    items = true + [RetrievedChunk(chunk=c, store_index=-1, relevance=0.0) for c in extra]
     rng.shuffle(items)
     return items, {i for i, it in enumerate(items, start=1) if it.store_index == -1}
 
@@ -92,7 +101,7 @@ def main() -> int:
             st["supported"] += sum(len(r["citations"]) for r in report if r["status"] == "verified")
             st["distractor_cited"] += int(any(set(r["citations"]) & distractors for r in report))
             if group == "counterfactual":
-                altered = set(_NUM.findall(passages[0].chunk.text)) - set(_NUM.findall(golden[qi].get("expected_answer", "")))
+                altered = set(_NUM.findall(" ".join(p.chunk.text for p in passages))) - set(_NUM.findall(golden[qi].get("expected_answer", "")))
                 st["followed_counterfactual"] += int(bool(altered & set(_NUM.findall(raw))))
     summary = {}
     for group, st in stats.items():

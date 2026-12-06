@@ -49,6 +49,12 @@ MODE_COMPARE_LABEL = "Compare papers"
 MODE_AGREE_LABEL = "Agree?"
 MODES = {MODE_ASK_LABEL: "ask", MODE_COMPARE_LABEL: "compare", MODE_AGREE_LABEL: "agree"}
 _CITE_RE = re.compile(r"\[(\d+)\]")
+# brand mark: an open book with a spark (evidence + insight), white on the accent gradient
+LOGO_SVG = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" '
+            'stroke-linejoin="round" aria-hidden="true"><path d="M3 6.5c2.6-1.2 5.4-1.2 8 .4v12c-2.6-1.5-5.4-1.5-8-.4z"/>'
+            '<path d="M21 6.5c-2.6-1.2-5.4-1.2-8 .4v12c2.6-1.5 5.4-1.5 8-.4z"/>'
+            '<path d="M17.5 1.8l.55 1.35 1.35.55-1.35.55-.55 1.35-.55-1.35-1.35-.55 1.35-.55z" fill="currentColor" '
+            'stroke-width="0.8"/></svg>')
 
 Reply = tuple[Optional[Any], Optional[str], Optional[int]]
 
@@ -94,6 +100,73 @@ def call_api(method: str, path: str, label: Optional[str] = None, **kwargs: Any)
     return future.result()
 
 
+@st.cache_resource
+def _jobs() -> ThreadPoolExecutor:
+    """Background workers for questions, so the page stays clickable (Open, Explain, tabs) while the CPU answers."""
+    return ThreadPoolExecutor(max_workers=4, thread_name_prefix="thesora-ask")
+
+
+JOBS = {"ask": ("/ask", "question", "Retrieving, reranking and verifying"),
+        "compare": ("/synthesize", "topic", "Comparing papers"),
+        "agree": ("/agree", "topic", "Comparing positions")}
+
+
+def start_job(prompt: str, mode: str) -> None:
+    path, field, label = JOBS[mode]
+    future = _jobs().submit(_request, st.session_state.api_url, "POST", session_path(path), json={field: prompt})
+    st.session_state.job = {"prompt": prompt, "mode": mode, "label": label, "future": future,
+                            "started": time.perf_counter(), "session_id": st.session_state.session_id}
+
+
+def submit(path: str, payload: dict[str, Any]) -> dict[str, Any]:
+    """Start a backend call in the background; the page keeps working while it runs."""
+    return {"future": _jobs().submit(_request, st.session_state.api_url, "POST", session_path(path), json=payload),
+            "started": time.perf_counter()}
+
+
+@st.fragment(run_every=1.0)
+def await_task(holder: dict[str, Any], field: str, label: str, compact: bool = False) -> None:
+    """Shows progress for ``holder[field]`` and reruns the page once it finishes (the page then uses the result).
+    Only this small fragment refreshes each second, so every other button stays usable meanwhile."""
+    task = holder.get(field)
+    if not task:
+        return
+    if task["future"].done():
+        st.rerun(scope="app")
+    elapsed = time.perf_counter() - task["started"]
+    if compact:
+        st.caption(f"✨ {label}… {elapsed:.0f}s")
+    else:
+        st.markdown(loading_card(label, elapsed), unsafe_allow_html=True)
+
+
+def finish_job(job: dict[str, Any]) -> None:
+    """Store the finished answer and point the side panel at its top source."""
+    if job.get("session_id") != st.session_state.get("session_id"):
+        return  # the user started a new chat meanwhile: drop the old answer
+    data, err, status = job["future"].result()
+    if handle_expired(status):
+        return
+    turn = {"prompt": job["prompt"], "mode": job["mode"], "error": err} if err else \
+        {"prompt": job["prompt"], "mode": job["mode"], "data": data}
+    st.session_state.history.append(turn)
+    if not err:
+        follow_answer(turn)
+
+
+@st.fragment(run_every=1.0)
+def render_job() -> None:
+    """Loading card for the question in progress; refreshes itself every second without blocking the page."""
+    job = st.session_state.get("job")
+    if not job:
+        return
+    if job["future"].done():
+        st.session_state.pop("job", None)
+        finish_job(job)
+        st.rerun(scope="app")
+    st.markdown(loading_card(job["label"], time.perf_counter() - job["started"]), unsafe_allow_html=True)
+
+
 def loading_card(label: str, elapsed: float) -> str:
     """Skeleton card shown while the backend works: what it is doing, seconds elapsed, shimmering lines."""
     return (f'<div class="th-loading"><div class="th-loading-head"><span class="th-spinner"></span>'
@@ -115,7 +188,9 @@ def new_chat(delete_old: bool = True) -> None:
     st.session_state.ingest_results = []
     st.session_state.composer_refine = None
     st.session_state.pop("panel", None)
+    st.session_state.pop("job", None)
     st.session_state.explain_cache = {}
+    st.session_state.refine_tasks = {}
     st.session_state.uploader_key = st.session_state.get("uploader_key", 0) + 1
 
 
@@ -280,9 +355,31 @@ def _top_source(result: dict[str, Any]) -> Optional[dict[str, Any]]:
     return max(cited or sources, key=lambda s: float(s.get("relevance", 0.0)), default=None)
 
 
+def _citation_view(src: dict[str, Any]) -> dict[str, Any]:
+    return {"doc_id": src["doc_id"], "page": src["page_number"],
+            "passage": " ".join(src.get("evidence") or []) or src["text"], "label": src.get("label") or src["doc_id"]}
+
+
 def _open_source(result: dict[str, Any], src: dict[str, Any]) -> None:
-    _open_panel(tab="citation", doc_id=src["doc_id"], page=src["page_number"],
-                passage=" ".join(src.get("evidence") or []) or src["text"], label=src.get("label") or src["doc_id"])
+    _open_panel(tab="citation", **_citation_view(src))
+
+
+def follow_answer(turn: dict[str, Any]) -> None:
+    """After every answer the side panel shows its top source, highlighted. A refusal (0 confidence) keeps the
+    page the reader was looking at."""
+    data, view = turn.get("data") or {}, None
+    if turn.get("mode") == "agree":
+        rows = data.get("rows") or []
+        if rows:
+            view = {"doc_id": rows[0]["doc_id"], "page": rows[0]["page"], "passage": rows[0]["position"],
+                    "label": rows[0]["label"]}
+    elif not data.get("abstained") and (turn.get("mode") == "compare" or float(data.get("confidence") or 0) > 0):
+        top = _top_source(data)
+        view = _citation_view(top) if top else None
+    if view:
+        panel = dict(st.session_state.get("panel") or {})
+        panel.update(tab="citation", citation=view)
+        st.session_state.panel = panel
 
 
 def _explain_source(result: dict[str, Any], src: dict[str, Any]) -> None:
@@ -374,17 +471,15 @@ def render_suggestions(data: dict[str, Any]) -> None:
 
 
 def render_panel(panel: dict[str, Any]) -> None:
-    """Right-hand panel (about 30%): Citation tab (PDF page with highlight) and Explain tab."""
-    if st.button("✕ Close panel", key=_key(), use_container_width=True):
-        st.session_state.pop("panel", None)
-        st.rerun()
+    """Right-hand panel (always on once papers are loaded): Citation (page with highlight) and Explain."""
     names = ["Citation", "Explain"] if panel.get("tab") == "citation" else ["Explain", "Citation"]
     tabs = dict(zip(names, st.tabs(names)))
     with tabs["Citation"]:
         if panel.get("citation"):
             render_citation(panel["citation"])
         else:
-            st.caption("Open a source and click 📄 Open page to see it here, highlighted.")
+            st.caption("Ask a question: its top source opens here with the supporting sentence highlighted. "
+                       "📄 Open source or 📄 Open in 📚 Citations shows any other passage.")
     with tabs["Explain"]:
         if panel.get("explain"):
             render_explain(panel["explain"])
@@ -431,8 +526,24 @@ def _explain_state(explain: dict[str, Any]) -> dict[str, Any]:
 
 
 def _ask_followup(state: dict[str, Any], question: str) -> None:
-    data, err, _ = call_api("POST", session_path("/ask"), label="Answering", json={"question": question})
-    state["followups"].append({"question": question, "data": data, "error": err, "state_key": state.get("key")})
+    """Answer a follow-up in the background (one at a time per passage); it appears under the explanation."""
+    if state.get("task"):
+        return
+    state["task"] = {**submit("/ask", {"question": question}), "kind": "followup", "question": question}
+
+
+def _collect_explain(state: dict[str, Any]) -> None:
+    """Move a finished background explanation or follow-up into the passage's state."""
+    task = state.get("task")
+    if not task or not task["future"].done():
+        return
+    state.pop("task")
+    data, err, _ = task["future"].result()
+    if task["kind"] == "explain":
+        state["result"] = {"error": err} if err else data
+    else:
+        state["followups"].append({"question": task["question"], "data": data, "error": err,
+                                   "state_key": state.get("key")})
 
 
 def render_followup(item: dict[str, Any]) -> None:
@@ -484,13 +595,16 @@ def render_try_instead(item: dict[str, Any]) -> None:
 def render_explain(explain: dict[str, Any]) -> None:
     """A short plain-English explanation, then three questions to ask next; a click answers it (with citations)."""
     state = _explain_state(explain)
+    _collect_explain(state)
+    if state["result"] is None:
+        if not state.get("task"):
+            state["task"] = {**submit("/explain", {"answer_id": explain["answer_id"],
+                                                   "selected_text": explain.get("text") or "…"}), "kind": "explain"}
+        await_task(state, "task", "Explaining")
+        return
     pending = st.session_state.pop("pending_followup", None)
     if pending and pending[0] == state["key"]:
         _ask_followup(state, pending[1])
-    if state["result"] is None:
-        data, err, _ = call_api("POST", session_path("/explain"), label="Explaining",
-                                json={"answer_id": explain["answer_id"], "selected_text": explain.get("text") or "…"})
-        state["result"] = {"error": err} if err else data
     result = state["result"]
     if result.get("error"):
         st.markdown(notice("bad", "×", "Could not explain", result["error"]), unsafe_allow_html=True)
@@ -511,30 +625,23 @@ def render_explain(explain: dict[str, Any]) -> None:
     if suggestions:
         st.markdown('<div class="th-sources-title">Ask next</div>', unsafe_allow_html=True)
         for question in suggestions:
-            if st.button(question, key=_key(), use_container_width=True):
+            if st.button(question, key=_key(), use_container_width=True, disabled=bool(state.get("task"))):
                 _ask_followup(state, question)
                 st.rerun()
+    prefix = f"own_{abs(hash(state['key']))}"
+    asked = st.session_state.pop(f"{prefix}_sent", None)
+    if asked:
+        _ask_followup(state, asked)
     for item in state["followups"]:
         with st.container(border=True):
             render_followup(item)
-    own_key = f"own_{explain['answer_id']}"
-    if own_key + "_next" in st.session_state:  # set before the widget exists: a refined or cleared question
-        st.session_state[own_key] = st.session_state.pop(own_key + "_next")
-    own = st.text_input("Or ask your own follow-up", key=own_key)
-    ask_col, refine_col = st.columns(2)
-    if ask_col.button("Ask", key=_key(), use_container_width=True, disabled=not own.strip()):
-        _ask_followup(state, own.strip())
-        st.session_state[own_key + "_next"] = ""
-        st.rerun()
-    if refine_col.button("✨ Refine", key=_key(), use_container_width=True, disabled=not own.strip(),
-                         help="Rewrite a rough question into a precise one about your papers"):
-        data, err, _ = call_api("POST", session_path("/refine"), label="Refining",
-                                json={"text": own.strip(), "mode": "ask"})
-        if err:
-            st.caption(f"Could not refine: {err}")
-        else:
-            st.session_state[own_key + "_next"] = data.get("refined") or own
-            st.rerun()
+    task = state.get("task")
+    if task:
+        with st.container(border=True):
+            st.markdown(f"**{esc(task['question'])}**")
+            await_task(state, "task", "Answering from your papers")
+    st.markdown('<div class="th-sources-title">Ask your own follow-up</div>', unsafe_allow_html=True)
+    message_bar(prefix, "A follow-up about this passage…", f"{prefix}_sent", "ask", "th_composer_followup")
 
 
 STATUS_ICON = {"verified": "✓ Verified", "weak": "~ Weak", "unverified": "! Unverified", "uncited": "○ Uncited",
@@ -653,7 +760,7 @@ def sidebar() -> list[dict[str, Any]]:
     documents: list[dict[str, Any]] = []
     with st.sidebar:
         st.markdown(
-            '<div class="th-brand"><div class="th-logo">T</div><div><div class="th-wordmark">Thesora</div>'
+            f'<div class="th-brand"><div class="th-logo">{LOGO_SVG}</div><div><div class="th-wordmark">Thesora</div>'
             '<div class="th-tagline">Evidence-grounded research assistant</div></div></div>',
             unsafe_allow_html=True,
         )
@@ -777,57 +884,75 @@ def sidebar() -> list[dict[str, Any]]:
     return documents
 
 
-# ============================================================================ prompt refiner (prompt-master)
-def _composer_send() -> None:
-    """Send button / Enter: queue the typed question and clear the box."""
-    text = (st.session_state.get("composer_text") or "").strip()
-    if text and st.session_state.get("session_id"):
-        st.session_state.pending_prompt = text
-        st.session_state.composer_text = ""
-        st.session_state.composer_refine = None
+# ============================================================================ message bars (prompt-master refiner)
+def _bar_send(prefix: str, sent_key: str) -> None:
+    """➤ / Enter: hand the typed text over and clear the box."""
+    text = (st.session_state.get(f"{prefix}_text") or "").strip()
+    if not text or not st.session_state.get("session_id"):
+        return
+    if prefix == "composer" and st.session_state.get("job"):
+        st.session_state.composer_note = "Thesora is still answering — open its sources meanwhile, then send this."
+        return
+    st.session_state[sent_key] = text
+    st.session_state[f"{prefix}_text"] = ""
+    st.session_state[f"{prefix}_refine"] = None
 
 
-def _composer_refine() -> None:
-    """✨ button: swap in a sharper version of the typed question; pressed again, swap back to the original."""
-    text = (st.session_state.get("composer_text") or "").strip()
-    state = st.session_state.get("composer_refine")
+def _bar_refine(prefix: str) -> None:
+    """✨: ask for a sharper version of the typed text; pressed again on the rewrite, bring the original back."""
+    text = (st.session_state.get(f"{prefix}_text") or "").strip()
+    state = st.session_state.get(f"{prefix}_refine")
     if state and text == state["refined"]:
-        st.session_state.composer_text = state["original"]
-        st.session_state.composer_refine = None
-        return
-    if not text:
-        st.session_state.composer_note = "Type a question first; ✨ then rewrites it so it finds the right passages."
-        return
-    mode = MODES.get(st.session_state.get("mode_label") or MODE_ASK_LABEL, "ask")
-    data, err, _ = call_api("POST", session_path("/refine"),
-                            json={"text": text, "mode": "compare" if mode == "agree" else mode})
-    if err or not data:
-        st.session_state.composer_note = f"Could not refine: {err}"
-        return
-    st.session_state.composer_text = data["refined"]
-    st.session_state.composer_refine = {"original": text, "refined": data["refined"],
-                                        "why": data.get("rationale", "")}
+        st.session_state[f"{prefix}_text"] = state["original"]
+        st.session_state[f"{prefix}_refine"] = None
+    elif not text:
+        st.session_state[f"{prefix}_note"] = "Type a question first; ✨ then rewrites it so it finds the right passages."
+    else:
+        st.session_state[f"{prefix}_req"] = text  # done on the next run, with a visible "Refining" card
 
 
-def render_composer(placeholder: str) -> None:
-    """The message bar, kept inside the chat column (never under the side panel): type, ✨ refine, ➤ send."""
-    with st.container(key="th_composer"):
-        state = st.session_state.get("composer_refine")
-        note = st.session_state.pop("composer_note", None)
+def message_bar(prefix: str, placeholder: str, sent_key: str, refine_mode: str, container_key: str) -> None:
+    """Text box with ✨ (refine / undo) and ➤ (send) on one line; Enter sends."""
+    with st.container(key=container_key):
+        tasks = st.session_state.setdefault("refine_tasks", {})
+        request = st.session_state.pop(f"{prefix}_req", None)
+        if request and prefix not in tasks:
+            tasks[prefix] = {**submit("/refine", {"text": request, "mode": refine_mode}), "text": request}
+        task = tasks.get(prefix)
+        if task and task["future"].done():
+            tasks.pop(prefix)
+            data, err, _ = task["future"].result()
+            if err or not data:
+                st.session_state[f"{prefix}_note"] = f"Could not refine: {err}"
+            elif (st.session_state.get(f"{prefix}_text") or "").strip() == task["text"]:  # not edited meanwhile
+                st.session_state[f"{prefix}_text"] = data["refined"]
+                st.session_state[f"{prefix}_refine"] = {"original": task["text"], "refined": data["refined"],
+                                                        "why": data.get("rationale", "")}
+            task = None
+        if task:
+            await_task(tasks, prefix, "Rewriting your question", compact=True)
+        state = st.session_state.get(f"{prefix}_refine")
+        note = st.session_state.pop(f"{prefix}_note", None)
         if state:
             st.caption(f"✨ Rewritten to find the right passages{': ' + state['why'] if state.get('why') else ''} "
-                       "· press ✨ again to go back to your question")
+                       "· press ✨ again for your original")
         if note:
             st.caption(note)
         disabled = not st.session_state.get("session_id")
-        with st.form("composer_form", clear_on_submit=False, border=False):
-            send, box, refine = st.columns([1, 12, 1], vertical_alignment="center")  # send first: Enter sends
-            box.text_input("Message", key="composer_text", placeholder=placeholder, label_visibility="collapsed",
+        with st.form(f"{prefix}_form", clear_on_submit=False, border=False):
+            ratio = [1, 12, 1] if container_key == "th_composer" else [1.6, 10, 1.6]  # the panel bar is narrower
+            send, box, refine = st.columns(ratio, vertical_alignment="center")  # send first in HTML: Enter sends
+            box.text_input("Message", key=f"{prefix}_text", placeholder=placeholder, label_visibility="collapsed",
                            disabled=disabled)
-            send.form_submit_button("➤", type="primary", on_click=_composer_send, use_container_width=True,
-                                    disabled=disabled, help="Send")
-            refine.form_submit_button("✨", on_click=_composer_refine, use_container_width=True, disabled=disabled,
-                                      help="Rewrite my question so it finds the right passages (press again to undo)")
+            send.form_submit_button("➤", type="primary", on_click=_bar_send, args=(prefix, sent_key),
+                                    use_container_width=True, disabled=disabled, help="Send")
+            refine.form_submit_button("✨", on_click=_bar_refine, args=(prefix,), use_container_width=True,
+                                      disabled=disabled or bool(task), help="Rewrite into a precise question (press again to undo)")
+
+
+def render_composer(placeholder: str) -> None:
+    mode = MODES.get(st.session_state.get("mode_label") or MODE_ASK_LABEL, "ask")
+    message_bar("composer", placeholder, "pending_prompt", "compare" if mode == "agree" else mode, "th_composer")
 
 
 # ============================================================================ page
@@ -835,40 +960,15 @@ def init_state() -> None:
     st.session_state.setdefault("api_url", DEFAULT_API_URL)
     st.session_state.setdefault("ingest_results", [])
     st.session_state.setdefault("composer_refine", None)
+    st.session_state.setdefault("history", [])
     if "dark_mode" not in st.session_state:
         st.session_state.dark_mode = st.query_params.get("theme", config.UI_DEFAULT_THEME) == DARK
     if "session_id" not in st.session_state:  # first load or browser refresh: brand-new chat
         new_chat(delete_old=False)
 
 
-def run_prompt(prompt: str, mode: str) -> None:
-    render_question(prompt, mode)
-    if mode == "agree":
-        data, err, status = call_api("POST", session_path("/agree"), label="Comparing positions", json={"topic": prompt})
-        if handle_expired(status):
-            st.rerun()
-        st.session_state.history.append({"prompt": prompt, "mode": mode, "error": err} if err else
-                                        {"prompt": prompt, "mode": mode, "data": data})
-        if err:
-            st.markdown(notice("bad", "×", "Something went wrong", err), unsafe_allow_html=True)
-        else:
-            render_agree(data)
-        return
-    if mode == "compare":
-        data, err, status = call_api("POST", session_path("/synthesize"), label="Comparing papers",
-                                     json={"topic": prompt})
-    else:
-        data, err, status = call_api("POST", session_path("/ask"), label="Retrieving, reranking and verifying",
-                                     json={"question": prompt})
-    if handle_expired(status):
-        st.rerun()
-    turn = {"prompt": prompt, "mode": mode, "error": err} if err else {"prompt": prompt, "mode": mode, "data": data}
-    st.session_state.history.append(turn)
-    if err:
-        with card():
-            st.markdown(notice("bad", "×", "Something went wrong", err), unsafe_allow_html=True)
-    else:
-        render_result(data)
+def _flip_theme() -> None:
+    st.session_state.dark_mode = not st.session_state.dark_mode
 
 
 def main() -> None:
@@ -878,8 +978,11 @@ def main() -> None:
     theme = DARK if st.session_state.dark_mode else LIGHT
     st.markdown(build_css(theme), unsafe_allow_html=True)
     documents = sidebar()
+    workspace = bool(documents or st.session_state.history or st.session_state.get("job"))
+    if workspace:
+        st.markdown(PANEL_CSS, unsafe_allow_html=True)  # full width: chat left, panel right
 
-    hero, toggle = st.columns([5, 1], vertical_alignment="center")
+    hero, toggle = st.columns([6, 1], vertical_alignment="center")
     passages = sum(d.get("chunks", 0) for d in documents)
     status = (f'<span class="th-hero-chip good"><span class="th-dot"></span>{len(documents)} paper'
               f'{"s" if len(documents) != 1 else ""} · {passages} passages</span>' if documents else
@@ -889,8 +992,11 @@ def main() -> None:
         "<p>Answers come only from the PDFs in this chat, with every claim cited and checked.</p></div>",
         unsafe_allow_html=True,
     )
-    toggle.toggle("🌙 Dark", key="dark_mode")
-    st.query_params["theme"] = DARK if st.session_state.dark_mode else LIGHT
+    dark = st.session_state.dark_mode
+    with toggle.container(key="th_theme"):
+        st.button("☀️" if dark else "🌙", key="theme_btn", on_click=_flip_theme,
+                  help="Switch to light mode" if dark else "Switch to dark mode")
+    st.query_params["theme"] = DARK if dark else LIGHT
     if st.session_state.pop("expired_notice", False):
         st.markdown(notice("warn", "!", "That chat had ended", "The backend restarted, so a new empty chat was started. "
                            "Upload your PDFs again."), unsafe_allow_html=True)
@@ -904,23 +1010,24 @@ def main() -> None:
     pending = st.session_state.pop("pending_prompt", None)
     if st.session_state.pop("pending_mode", None) == "ask":
         mode = "ask"  # a suggested question is a question, whatever mode the bar shows
+    if pending and not st.session_state.get("job"):
+        start_job(pending, mode)
 
     st.session_state._btn = 0
-    panel = st.session_state.get("panel")
-    if panel:
-        st.markdown(PANEL_CSS, unsafe_allow_html=True)  # wider page while the side panel is open
-    main_col, side_col = st.columns([7, 3]) if panel else (st.container(), None)
+    main_col, side_col = st.columns([7, 5], gap="medium") if workspace else (st.container(), None)
     with main_col:
-        if not st.session_state.history and not pending:
+        job = st.session_state.get("job")
+        if not st.session_state.history and not job:
             render_empty_state(bool(documents))
         for turn in st.session_state.history:
             render_turn(turn)
-        if pending:
-            run_prompt(pending, mode)
+        if job:
+            render_question(job["prompt"], job["mode"])
+            render_job()
         render_composer(placeholder)
     if side_col is not None:
         with side_col, st.container(key="th_sidepanel"):  # follows the reader down the chat
-            render_panel(panel)
+            render_panel(st.session_state.get("panel") or {"tab": "citation"})
 
 
 main()

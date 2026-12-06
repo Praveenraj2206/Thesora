@@ -143,11 +143,10 @@ def check_rerank(assistant: Any, query: str) -> Result:
 # ----------------------------------------------------------------------------- F3
 def check_citations(assistant: Any, query: str) -> list[Result]:
     """F3: with a stub LLM, a faithful claim verifies and a fabricated one is flagged."""
-    chunks = assistant.retriever.retrieve(query)
-    if not chunks:
+    words = first_passage_words(assistant, query)
+    if not words:
         return [Result("F3 Citations", "setup", FAIL, "no chunks retrieved for the query")]
-    words = chunks[0].chunk.text.split()[:FAITHFUL_WORDS]
-    original_llm = assistant.llm
+    original_llm, original_repair = assistant.llm, config.SELF_REPAIR
     results = []
     try:
         assistant.llm = ScriptedLLM(" ".join(words) + " [1]")
@@ -158,14 +157,29 @@ def check_citations(assistant: Any, query: str) -> list[Result]:
                               f"source[1].verified={faithful.sources[0].verified if faithful.sources else None}, "
                               f"match_score={faithful.sources[0].match_score if faithful.sources else None}"))
         assistant.llm = ScriptedLLM(FABRICATED_CLAIM)
+        config.SELF_REPAIR = False  # show the raw check: the claim is kept but marked unverified
         fake = assistant.ask(query)
         flagged = (not fake.abstained and fake.sources and fake.sources[0].verified is False
                    and fake.unverified_citations == [1] and bool(fake.message))
         results.append(Result("F3 Citations", "fabricated claim is flagged", PASS if flagged else FAIL,
                               f"unverified_citations={fake.unverified_citations}, message={fake.message!r}"))
+        config.SELF_REPAIR = True  # N10: the model repeats the claim on retry, so it must be removed
+        repaired = assistant.ask(query)
+        removed = "satellite" not in (repaired.answer or "")
+        results.append(Result("N10 Repair", "self-repair removes fabricated claim", PASS if removed else FAIL,
+                              f"abstained={repaired.abstained} (nothing true was left to say)" if removed
+                              else f"claim still shown: {repaired.answer[:80]!r}"))
     finally:
-        assistant.llm = original_llm
+        assistant.llm, config.SELF_REPAIR = original_llm, original_repair
     return results
+
+
+def first_passage_words(assistant: Any, query: str) -> list[str]:
+    """The opening words of passage [1] exactly as ask() numbers and shows it (paper scope + context expansion)."""
+    chunks = assistant.retrieve_for(query)
+    if not chunks:
+        return []
+    return assistant._context_text(chunks[0].chunk, 1).split()[:FAITHFUL_WORDS]
 
 
 # ----------------------------------------------------------------------------- F4
@@ -190,7 +204,7 @@ def check_abstention(assistant: Any, query: str) -> list[Result]:
                               "; ".join(problems) or f"abstained, confidence={off.confidence}, "
                               f"threshold={config.ABSTAIN_THRESHOLD}"))
 
-        assistant.llm = ScriptedLLM(" ".join(assistant.retriever.retrieve(query)[0].chunk.text.split()[:FAITHFUL_WORDS]) + " [1]")
+        assistant.llm = ScriptedLLM(" ".join(first_passage_words(assistant, query)) + " [1]")
         on = assistant.ask(query)
         good = (not on.abstained) and 0.0 <= on.confidence <= 1.0
         results.append(Result("F4 Abstain", "on-topic answers with confidence", PASS if good else FAIL,

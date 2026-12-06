@@ -103,6 +103,8 @@ SCOPED_POOL = _env_int("SCOPED_POOL", 15)  # dense and BM25 candidates searched 
 SCOPED_MAX_TABLES = 20  # all tables of a named paper are reranked (up to this many)
 PAPER_NAME_PAGES = 3  # pages scanned for a paper's system names (OpenScholar, LitQA)
 PAPER_NAME_MIN_COUNT = 5  # a mixed-case name must appear this often to count as the paper's own
+# ...and at least this many times as often as in any other paper, so shared terms ("PubMed") never scope a question
+PAPER_NAME_DISTINCT_RATIO = float(os.getenv("PAPER_NAME_DISTINCT_RATIO", "2"))
 FINAL_TOP_K = _env_int("FINAL_TOP_K", 5)
 TABLE_SLOT = _env_str("TABLE_SLOT", "1") == "1"  # number questions keep the best relevant table in the last slot
 TABLE_SLOT_MIN_RELEVANCE = _env_float("TABLE_SLOT_MIN_RELEVANCE", 0.5)
@@ -233,7 +235,7 @@ GLOSSARY_MAX_TERMS = _env_int("GLOSSARY_MAX_TERMS", 200)
 PDF_PANEL_MODE = _env_str("PDF_PANEL_MODE", "zoom")  # "zoom" (sharp zoomable page + highlight), "viewer" (pdf.js) or "image"
 PANEL_PAGE_ZOOM = _env_float("PANEL_PAGE_ZOOM", 3.0)  # page rendered at 3 x 72 = 216 dpi: stays sharp when zoomed
 PANEL_PAGE_ZOOM_MAX = 4.0
-PANEL_HEIGHT_PX = _env_int("PANEL_HEIGHT_PX", 520)  # height of the zoomable page area
+PANEL_HEIGHT_PX = _env_int("PANEL_HEIGHT_PX", 620)  # height of the zoomable page area
 
 # --------------------------------------------------------------------------- v2 N1 / N2 / N12
 PDF_LAYOUT_MODE = _env_str("PDF_LAYOUT_MODE", "auto")  # "auto": add table chunks; "plain": text only (old behaviour)

@@ -235,9 +235,11 @@ div:has(> .stElementContainer .th-card-mark) {
 .stElementContainer:has(.th-card-mark), [data-testid="stElementContainer"]:has(.th-card-mark) { display: none; }
 .th-brand { display: flex; align-items: center; gap: .7rem; margin: .2rem 0 .1rem; }
 .th-logo {
-  width: 38px; height: 38px; border-radius: 10px; background: var(--accent); color: var(--accent-ink);
-  display: grid; place-items: center; font-family: 'Source Serif 4', Georgia, serif; font-weight: 600; font-size: 1.35rem;
+  width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; flex: none;
+  background: linear-gradient(145deg, #4a5fd1 0%, #3446A6 55%, #26337d 100%); color: #fff;
+  box-shadow: 0 6px 16px rgba(52,70,166,.32), inset 0 1px 0 rgba(255,255,255,.25);
 }
+.th-logo svg { width: 24px; height: 24px; display: block; }
 .th-wordmark { font-family: 'Source Serif 4', Georgia, serif; font-size: 1.55rem; font-weight: 600; color: var(--text); line-height: 1.1; }
 .th-tagline { color: var(--muted); font-size: .82rem; }
 .th-hero h1 { font-size: 2rem; margin: 0 0 .25rem; padding: 0; }
@@ -328,18 +330,18 @@ div:has(> .stElementContainer .th-card-mark) {
 .st-key-th_modebar { background: var(--bg); padding: .45rem 0 .35rem; border-bottom: 1px solid var(--border); }
 [data-testid="stLayoutWrapper"]:has(> .st-key-th_modebar) { position: sticky; top: 0; z-index: 60; background: var(--bg); }
 /* message bar: pinned to the bottom of the chat column, so it never runs under the side panel */
-[data-testid="stLayoutWrapper"]:has(> .st-key-th_composer), .st-key-th_composer {
+[data-testid="stLayoutWrapper"]:has(> [class*="st-key-th_composer"]), [class*="st-key-th_composer"] {
   position: sticky; bottom: 0; z-index: 55; background: var(--bg); padding: .5rem 0 1rem; }
-.st-key-th_composer [data-testid="stForm"] { border: 1px solid var(--border); border-radius: 14px; background: var(--surface);
+[class*="st-key-th_composer"] [data-testid="stForm"] { border: 1px solid var(--border); border-radius: 14px; background: var(--surface);
   padding: .35rem .5rem; box-shadow: var(--shadow); }
-.st-key-th_composer [data-testid="stBaseButton-primaryFormSubmit"], .st-key-th_composer [data-testid="stBaseButton-primaryFormSubmit"] p {
+[class*="st-key-th_composer"] [data-testid="stBaseButton-primaryFormSubmit"], [class*="st-key-th_composer"] [data-testid="stBaseButton-primaryFormSubmit"] p {
   color: #ffffff !important; font-size: 1.05rem; }
-.st-key-th_composer [data-testid="stTextInputRootElement"], .st-key-th_composer [data-baseweb="input"] {
+[class*="st-key-th_composer"] [data-testid="stTextInputRootElement"], [class*="st-key-th_composer"] [data-baseweb="input"] {
   border: 0 !important; background: transparent !important; }
 /* send is first in the HTML (so Enter sends) but shown last: [ text box ] [ ✨ ] [ ➤ ] */
-.st-key-th_composer [data-testid="stHorizontalBlock"] > div:nth-child(1) { order: 3; }
-.st-key-th_composer [data-testid="stHorizontalBlock"] > div:nth-child(2) { order: 1; }
-.st-key-th_composer [data-testid="stHorizontalBlock"] > div:nth-child(3) { order: 2; }
+[class*="st-key-th_composer"] [data-testid="stHorizontalBlock"] > div:nth-child(1) { order: 3; }
+[class*="st-key-th_composer"] [data-testid="stHorizontalBlock"] > div:nth-child(2) { order: 1; }
+[class*="st-key-th_composer"] [data-testid="stHorizontalBlock"] > div:nth-child(3) { order: 2; }
 .th-chip { display: inline-block; font-size: .82rem; padding: .2rem .6rem; margin: .1rem .3rem .3rem 0;
   border: 1px solid var(--border); border-radius: 999px; background: var(--surface-2); color: var(--text); }
 [data-testid="stExpander"] details { border: 1px solid var(--border) !important; border-radius: 12px !important;
@@ -394,7 +396,7 @@ div:has(> .stElementContainer .th-card-mark) {
 /* sidebar */
 [data-testid="stSidebarContent"] { padding: 0 .35rem 1.5rem; }
 .th-brand { padding: .2rem .1rem .3rem; }
-.th-logo { box-shadow: 0 4px 12px rgba(52,70,166,.25); }
+
 .th-eyebrow { display: flex; align-items: center; gap: .45rem; padding-top: .9rem; border-top: 1px solid var(--border);
   margin-top: 1.1rem; }
 .th-eyebrow span { font-size: .85rem; filter: saturate(.6); }
@@ -460,8 +462,12 @@ div:has(> .stElementContainer .th-card-mark) [data-testid="stMarkdownContainer"]
 [class*="st-key-th_actions_"] .stButton button:hover, [class*="st-key-th_actions_"] [data-testid="stPopover"] button:hover {
   background: var(--accent-soft); color: var(--accent); border-color: transparent; }
 [class*="st-key-th_actions_"] [data-testid="stPopoverButton"] { font-size: .84rem; }
-[class*="st-key-th_actions_"] button { padding: .25rem .4rem !important; width: 100%; }
-[class*="st-key-th_actions_"] button p, [class*="st-key-th_actions_"] button div { white-space: normal !important;
+/* each action takes its natural width on one line; they wrap as whole buttons only when the column is narrow */
+[class*="st-key-th_actions_"] [data-testid="stHorizontalBlock"] { flex-wrap: wrap !important; gap: .2rem .35rem !important; }
+[class*="st-key-th_actions_"] [data-testid="stHorizontalBlock"] > div { flex: 0 0 auto !important; width: auto !important;
+  min-width: 0 !important; }
+[class*="st-key-th_actions_"] button { padding: .3rem .6rem !important; width: auto !important; }
+[class*="st-key-th_actions_"] button p, [class*="st-key-th_actions_"] button div { white-space: nowrap !important;
   overflow: visible !important; text-overflow: clip !important; line-height: 1.25; }
 
 /* pop-ups and expanders */
@@ -483,16 +489,50 @@ div:has(> .stElementContainer .th-card-mark) [data-testid="stMarkdownContainer"]
   animation: th-shimmer 1.3s linear infinite; }
 
 /* message bar */
-.st-key-th_composer [data-testid="stForm"] { border-radius: var(--r-lg); transition: box-shadow .15s var(--ease), border-color .15s var(--ease); }
-.st-key-th_composer [data-testid="stForm"]:focus-within { border-color: var(--accent); box-shadow: var(--ring), var(--shadow); }
-.st-key-th_composer [data-baseweb="input"]:focus-within { box-shadow: none; }
-.st-key-th_composer [data-testid="stFormSubmitButton"] > button { min-height: 2.4rem; border-radius: var(--r-md); }
-.st-key-th_composer [data-testid="stBaseButton-secondaryFormSubmit"] { background: var(--accent-soft) !important;
+[class*="st-key-th_composer"] [data-testid="stForm"] { border-radius: var(--r-lg); transition: box-shadow .15s var(--ease), border-color .15s var(--ease); }
+[class*="st-key-th_composer"] [data-testid="stForm"]:focus-within { border-color: var(--accent); box-shadow: var(--ring), var(--shadow); }
+[class*="st-key-th_composer"] [data-baseweb="input"]:focus-within { box-shadow: none; }
+/* one line at every width: the box stretches, ✨ and ➤ are fixed 44px squares so their icons never clip */
+[class*="st-key-th_composer"] [data-testid="stHorizontalBlock"] { flex-wrap: nowrap !important; gap: .45rem; align-items: center; }
+[class*="st-key-th_composer"] [data-testid="stHorizontalBlock"] > div { min-width: 0 !important; width: auto !important;
+  flex: 0 0 2.75rem !important; }
+[class*="st-key-th_composer"] [data-testid="stHorizontalBlock"] > div:nth-child(2) { flex: 1 1 auto !important; }
+[class*="st-key-th_composer"] [data-testid="stFormSubmitButton"] > button { width: 2.75rem; min-width: 2.75rem; height: 2.5rem;
+  min-height: 2.5rem; padding: 0 !important; border-radius: var(--r-md); font-size: 1.1rem; line-height: 1; }
+[class*="st-key-th_composer"] [data-testid="stFormSubmitButton"] > button p { font-size: 1.1rem; margin: 0; line-height: 1; }
+[class*="st-key-th_composer"] [data-testid="stBaseButton-secondaryFormSubmit"] { background: var(--accent-soft) !important;
   border-color: transparent !important; }
 
 /* side panel */
 .st-key-th_sidepanel [data-testid="stTabs"] [role="tab"] { font-weight: 500; }
 .st-key-th_sidepanel [data-testid="stTabs"] [aria-selected="true"] { color: var(--accent); }
+
+/* no "Press Enter to submit/apply" hints: people know Enter sends */
+[data-testid="InputInstructions"] { display: none !important; }
+
+/* theme switch: one round button, moon in light mode, sun in dark mode */
+.st-key-th_theme { display: flex; justify-content: flex-end; }
+.st-key-theme_btn button { width: 44px; height: 44px; min-height: 44px; padding: 0 !important; border-radius: 50% !important;
+  background: var(--surface) !important; border: 1px solid var(--border) !important; box-shadow: var(--shadow-sm);
+  font-size: 1.25rem; line-height: 1; transition: transform .25s var(--ease), box-shadow .15s var(--ease), border-color .15s var(--ease); }
+.st-key-theme_btn button:hover { transform: rotate(-18deg) scale(1.06); border-color: var(--accent) !important;
+  box-shadow: var(--shadow); background: var(--accent-soft) !important; }
+.st-key-theme_btn button p { font-size: 1.25rem; margin: 0; }
+
+/* hover hints follow the theme (Streamlit's own tooltip is always white, unreadable in dark mode) */
+[data-baseweb="tooltip"], [data-baseweb="tooltip"] > div, [data-testid="stTooltipContent"] {
+  background: var(--surface) !important; color: var(--text) !important; border-radius: var(--r-sm) !important; }
+[data-baseweb="tooltip"] { border: 1px solid var(--border) !important; box-shadow: var(--shadow) !important; }
+[data-testid="stTooltipContent"] * { color: var(--text) !important; }
+
+/* the theme button stays in the top-right corner at every width (no row of its own on phones) */
+[data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .st-key-th_theme) { flex-wrap: nowrap !important; }
+[data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .st-key-th_theme) > [data-testid="stColumn"]:first-child {
+  flex: 1 1 auto !important; min-width: 0 !important; width: auto !important; }
+[data-testid="stColumn"]:has(.st-key-th_theme) { flex: 0 0 48px !important; min-width: 48px !important; width: 48px !important; }
+
+/* side panel: the follow-up bar sits at the bottom of the panel */
+.st-key-th_composer_followup { padding: .3rem 0 .6rem !important; }
 
 /* responsive: tablet and phone */
 @media (max-width: 1024px) { .block-container { padding-left: 1.2rem; padding-right: 1.2rem; } .th-hero h1 { font-size: 1.8rem; } }
@@ -501,14 +541,6 @@ div:has(> .stElementContainer .th-card-mark) [data-testid="stMarkdownContainer"]
   .th-hero h1 { font-size: 1.5rem; }
   .th-q-bubble { max-width: 92%; }
   .th-avatar-user { display: none; }
-  /* the message bar stays on one line */
-  .st-key-th_composer [data-testid="stHorizontalBlock"] { flex-wrap: nowrap !important; gap: .4rem; }
-  .st-key-th_composer [data-testid="stHorizontalBlock"] > div { min-width: 0 !important; width: auto !important; flex: 0 0 auto !important; }
-  .st-key-th_composer [data-testid="stHorizontalBlock"] > div:nth-child(2) { flex: 1 1 auto !important; }
-  /* answer toolbar: two by two */
-  [class*="st-key-th_actions_"] [data-testid="stHorizontalBlock"] { flex-wrap: wrap !important; gap: .3rem; }
-  [class*="st-key-th_actions_"] [data-testid="stHorizontalBlock"] > div { min-width: calc(50% - .3rem) !important;
-    width: calc(50% - .3rem) !important; flex: 0 0 calc(50% - .3rem) !important; }
 }
 """
 
@@ -521,7 +553,10 @@ def build_css(mode: str) -> str:
     return f"<style>\n:root {{\n{variables}\n}}\n{body}\n</style>"
 
 PANEL_CSS = """<style>
-.block-container, [data-testid='stBottomBlockContainer'] { max-width: 1400px; }
+/* workspace: use the whole width (chat left, side panel right) instead of a narrow centred column */
+.block-container, [data-testid='stBottomBlockContainer'] { max-width: 100% !important; padding-left: 2rem !important;
+  padding-right: 2rem !important; }
+@media (max-width: 640px) { .block-container { padding-left: .75rem !important; padding-right: .75rem !important; } }
 /* the side panel column stays on screen while the chat scrolls */
 [data-testid="stColumn"]:has(.st-key-th_sidepanel) { position: sticky; top: 4.4rem; align-self: flex-start;
   max-height: calc(100vh - 5.2rem); overflow-y: auto; scroll-padding-top: .5rem; }
